@@ -52,7 +52,7 @@ Viewers can also set `ASPECT_WEIGHTS`, such as `{"Story": 3, "Character": 2, "So
 
 ## 5. Train the personalized ranking weights
 
-Learn one coefficient per review dimension and text component by backpropagating squared prediction error and an L2 penalty through a linear model. Sum the contributions within each feature group. Tune the penalty and visible history requirement on the tuning reviewers. Fit separate nonnegative weights for the **Review scores**, **Text features**, and **Similar reviewers** signals using pairwise logistic loss on the tuning viewers' held-out preferences. Scale the signals using the tuning predictions and bound each contribution by its assigned weight. The notebook shows the learned blend and each signal’s contribution by title.
+Learn one coefficient per review dimension and text component by backpropagating squared prediction error and an L2 penalty through a linear model. Sum the contributions within each feature group. Tune the penalty and visible history requirement on the validation reviewers. Fit separate nonnegative weights for the **Review scores**, **Text features**, and **Similar reviewers** signals using pairwise logistic loss on the validation viewers' held-out preferences. Scale the signals using the validation predictions and bound each contribution by its assigned weight. The notebook shows the learned blend and each signal’s contribution by title.
 
 Use `RANK_WEIGHTS` to override the learned blend. An omitted or zero-weight signal is disabled. When set, `ASPECT_WEIGHTS` replaces the learned score fit with a weighted review score and `PREFERENCE_TEXT` can replace the learned text fit with a direct theme match. The personalized ranking excludes the published community score and aggregate favorite count. It requires at least one enabled signal with evidence. The community score is tracked in the evaluation as a benchmark.
 
@@ -60,9 +60,9 @@ Exclude known favorites, previously reviewed or rated anime, started list entrie
 
 ## 6. Compare the signals on held-out ratings
 
-Split eligible reviewers into tuning and public test groups. Group exact normalized titles and explicit season, part, or cour suffixes when holding out ratings within each viewer. Reserve all reviews, scores, and favorites from the tuning, public test, and personal viewers when learning shared features. The MAL community score is a published snapshot and may include ratings used in the evaluation.
+Assign reviewers to three disjoint groups by account. Use training for shared features and the peer pool, validation for model and weight selection, and the public test set for final evaluation. Group exact normalized titles and explicit season, part, or cour suffixes when holding out ratings within each evaluation history. Use the remaining visible ratings only for that viewer's profile. The MAL community score is a published snapshot and may include ratings used in the evaluation.
 
-Tune on mean NDCG@10 with held-out smoothed percentiles as linear gains. Treat ties by averaging their possible orderings and give each eligible reviewer equal weight. Report results for the public test group and the personal split separately.
+Tune on mean NDCG@10 with held-out smoothed percentiles as linear gains. Treat ties by averaging their possible orderings and give each eligible reviewer equal weight. Report results for the public test group. Use the selected MAL list only in the separate recommendation demo.
 
 | Comparison | What it measures |
 | --- | --- |
@@ -83,7 +83,7 @@ $$
 L_u=\frac{1}{2m}\left[\sum_{t\in U_u}\left(b_u+x_t^\top\beta_u-a_{ut}\right)^2+\lambda\lVert\beta_u\rVert_2^2\right].
 $$
 
-For the final rank, $f_{utk}$ is the output of signal $k$ for viewer $u$ and title $t$. The three signals are review-score fit, text fit, and similar-reviewer ratings. The scale $\sigma_k$ is estimated on tuning predictions, and $w_k$ is the nonnegative fitted blend share. The hyperbolic tangent bounds each signal's contribution.
+For the final rank, $f_{utk}$ is the output of signal $k$ for viewer $u$ and title $t$. The three signals are review-score fit, text fit, and similar-reviewer ratings. The scale $\sigma_k$ is estimated on validation predictions, and $w_k$ is the nonnegative fitted blend share. The hyperbolic tangent bounds each signal's contribution.
 
 $$
 S_{ut}=\sum_{k=1}^{3}w_k\tanh(f_{utk}/\sigma_k),\qquad \sum_{k=1}^{3}w_k=1.

@@ -89,7 +89,7 @@ def pipeline():
         arrow((8.99, y), (9.78, end), color=TEAL)
 
     box(6.13, 0.42, 2.82, "Community score", "MAL snapshot benchmark", fill="#fbf0ea", color=ORANGE)
-    box(9.83, 0.42, 2.19, "Evaluation", "NDCG@10", fill="#fbf0ea", color=ORANGE)
+    box(9.83, 0.42, 2.19, "Public test", "NDCG@10", fill="#fbf0ea", color=ORANGE)
     arrow((9.0, 0.42), (9.78, 0.42), color=ORANGE, style="--")
     arrow((10.93, 2.11), (10.93, 0.90), color=TEAL)
     save(fig, "pipeline")
@@ -105,7 +105,7 @@ def learning(results):
     left.barh(positions, values, color=[TEAL if v >= 0 else ORANGE for v in values], height=0.56)
     left.set(yticks=positions, yticklabels=list(effects), xlabel="Change in predicted preference per SD")
     left.invert_yaxis()
-    left.set_title("A. Personal score coefficients", loc="left", weight="bold", fontsize=10.5)
+    left.set_title("A. Demo score coefficients", loc="left", weight="bold", fontsize=10.5)
 
     weights = results["blend_weights"]
     positions = np.arange(len(weights))
@@ -115,7 +115,7 @@ def learning(results):
         right.text(value + 1.2, row, f"{value:.1f}%", va="center")
     right.set(yticks=positions, yticklabels=list(weights), xlim=(0, 55), xlabel="Share of ranking weight (%)")
     right.invert_yaxis()
-    right.set_title("B. Blend fitted on tuning viewers", loc="left", weight="bold", fontsize=10.5)
+    right.set_title("B. Blend fitted on validation viewers", loc="left", weight="bold", fontsize=10.5)
     for ax in (left, right):
         ax.set_axisbelow(True)
         ax.grid(axis="x", color=GRID, linewidth=0.7)
@@ -124,23 +124,22 @@ def learning(results):
 
 
 def performance(results):
-    fig, ax = plt.subplots(figsize=(7.4, 2.65), layout="constrained")
+    fig, ax = plt.subplots(figsize=(7.4, 2.50), layout="constrained")
     keys = ["MAL score", "Rating peers", "Rating peers + MAL", "Add taste-profile peers", "Personalized only"]
     labels = [MODELS[key] if key != "Add taste-profile peers" else "Hybrid with taste-profile peers" for key in keys]
     positions = np.arange(len(keys))
-    public = [results["comparison"][key]["Public test NDCG@10"] for key in keys]
-    personal = [results["comparison"][key]["Personal NDCG@10"] for key in keys]
-    for row, a, b in zip(positions, public, personal):
-        ax.plot([a, b], [row, row], color=GRID, linewidth=1.5, zorder=1)
-    ax.scatter(public, positions, s=44, color=BLUE, label="Public test (1,765 viewers)", zorder=2)
-    ax.scatter(personal, positions, s=42, color=ORANGE, marker="D", label="Personal test (one viewer)", zorder=2)
-    ax.set(yticks=positions, yticklabels=labels, xlim=(0.908, 0.987), xlabel="Mean NDCG@10")
+    scores = [results["comparison"][key]["Public test NDCG@10"] for key in keys]
+    ax.axvline(scores[0], color=MUTED, linewidth=1, linestyle="--")
+    ax.scatter(scores, positions, s=46, color=[ORANGE, BLUE, BLUE, BLUE, TEAL], zorder=2)
+    for y, score in zip(positions, scores):
+        ax.text(score + 0.0010, y, f"{score:.4f}", va="center", color=INK, fontsize=8.5)
+    ax.set(yticks=positions, yticklabels=labels, xlim=(min(scores) - 0.005, max(scores) + 0.009),
+           xlabel="Mean public test NDCG@10")
     ax.invert_yaxis()
-    ax.xaxis.set_major_locator(MultipleLocator(0.02))
+    ax.xaxis.set_major_locator(MultipleLocator(0.01))
     ax.grid(axis="x", color=GRID, linewidth=0.7)
     ax.set_axisbelow(True)
     ax.tick_params(axis="y", length=0, pad=6)
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.04), ncol=2, frameon=False, fontsize=8)
     save(fig, "performance")
 
 
@@ -164,14 +163,21 @@ def paired_changes(results):
 
 
 def write_latex(results):
-    units = ("Tuning NDCG@10", "Public test NDCG@10", "Personal NDCG@10")
+    units = ("Validation NDCG@10", "Public test NDCG@10")
     row_end = chr(92) * 2
     rows = []
     for key, label in MODELS.items():
         values = " & ".join(f"{results['comparison'][key][column]:.4f}" for column in units)
         rows.append(f"{label} & {values} {row_end}")
+    split_rows = []
+    for split in results["split_summary"]:
+        counts = [split["Viewers assigned"], split["Eligible viewers"], split["Held-out ratings"]]
+        formatted = " & ".join(f"{count:,}" if count is not None else "---" for count in counts)
+        split_rows.append(f"{split['Split']} & {formatted} {row_end}")
     (ROOT / "results-table.tex").write_text(
-        "\\newcommand{\\ResultRows}{%\n" + "\n".join(rows) + "\n}\n", encoding="utf-8",
+        "\\newcommand{\\ResultRows}{%\n" + "\n".join(rows) + "\n}\n"
+        "\\newcommand{\\SplitRows}{%\n" + "\n".join(split_rows) + "\n}\n",
+        encoding="utf-8",
     )
 
     model = results["personal_model"]
@@ -184,7 +190,6 @@ def write_latex(results):
     }
     for prefix, key in (("Only", "Personalized only"), ("Community", "MAL score")):
         macros[prefix + "Public"] = f"{results['comparison'][key][units[1]]:.4f}"
-        macros[prefix + "Personal"] = f"{results['comparison'][key][units[2]]:.4f}"
     contents = "".join(f"\\newcommand{{\\{name}}}{{{value}}}\n" for name, value in macros.items())
     (ROOT / "result-values.tex").write_text(contents, encoding="utf-8")
 

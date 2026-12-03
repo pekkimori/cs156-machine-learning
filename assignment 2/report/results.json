@@ -1,44 +1,36 @@
 {
   "comparison": {
     "MAL score": {
-      "Tuning NDCG@10": 0.959529576425,
-      "Public test NDCG@10": 0.963007602461,
-      "Personal NDCG@10": 0.976766725523
+      "Validation NDCG@10": 0.959529576425,
+      "Public test NDCG@10": 0.963007602461
     },
     "Rating peers": {
-      "Tuning NDCG@10": 0.938565527175,
-      "Public test NDCG@10": 0.93872268269,
-      "Personal NDCG@10": 0.934532019075
+      "Validation NDCG@10": 0.938565527175,
+      "Public test NDCG@10": 0.93872268269
     },
     "Rating peers + MAL": {
-      "Tuning NDCG@10": 0.959847598874,
-      "Public test NDCG@10": 0.96385512544,
-      "Personal NDCG@10": 0.957820806215
+      "Validation NDCG@10": 0.959847598874,
+      "Public test NDCG@10": 0.96385512544
     },
     "Review scores, favorites + rating peers + MAL": {
-      "Tuning NDCG@10": 0.960062029113,
-      "Public test NDCG@10": 0.963870034332,
-      "Personal NDCG@10": 0.955188876931
+      "Validation NDCG@10": 0.960062029113,
+      "Public test NDCG@10": 0.963870034332
     },
     "Add synopsis features": {
-      "Tuning NDCG@10": 0.960346117672,
-      "Public test NDCG@10": 0.963855825064,
-      "Personal NDCG@10": 0.956774388545
+      "Validation NDCG@10": 0.960346117672,
+      "Public test NDCG@10": 0.963855825064
     },
     "Use reviews and synopses": {
-      "Tuning NDCG@10": 0.960374252421,
-      "Public test NDCG@10": 0.963809971712,
-      "Personal NDCG@10": 0.956055794655
+      "Validation NDCG@10": 0.960374252421,
+      "Public test NDCG@10": 0.963809971712
     },
     "Add taste-profile peers": {
-      "Tuning NDCG@10": 0.960081476705,
-      "Public test NDCG@10": 0.964294097012,
-      "Personal NDCG@10": 0.937828469236
+      "Validation NDCG@10": 0.960081476705,
+      "Public test NDCG@10": 0.964294097012
     },
     "Personalized only": {
-      "Tuning NDCG@10": 0.9463746935,
-      "Public test NDCG@10": 0.949259416348,
-      "Personal NDCG@10": 0.919749467651
+      "Validation NDCG@10": 0.9463746935,
+      "Public test NDCG@10": 0.949259416348
     }
   },
   "paired": {
@@ -90,7 +82,16 @@
   },
   "split_summary": [
     {
-      "Split": "Tuning",
+      "Split": "Training",
+      "Viewers assigned": 43550,
+      "Eligible viewers": null,
+      "Excluded: <2 franchise groups": null,
+      "Excluded: <2 distinct held-out scores": null,
+      "Held-out ratings": null,
+      "Held-out franchises (per viewer)": null
+    },
+    {
+      "Split": "Validation",
       "Viewers assigned": 2167,
       "Eligible viewers": 1782,
       "Excluded: <2 franchise groups": 0,
@@ -106,17 +107,9 @@
       "Excluded: <2 distinct held-out scores": 402,
       "Held-out ratings": 5306,
       "Held-out franchises (per viewer)": 5273
-    },
-    {
-      "Split": "Personal",
-      "Viewers assigned": 1,
-      "Eligible viewers": 1,
-      "Excluded: <2 franchise groups": 0,
-      "Excluded: <2 distinct held-out scores": 0,
-      "Held-out ratings": 60,
-      "Held-out franchises (per viewer)": 57
     }
   ],
+  "training_reviews": 96673,
   "personal_model": {
     "ridge_penalty": 10.0,
     "min_history": 2,

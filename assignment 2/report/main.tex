@@ -40,7 +40,7 @@ I kept MyAnimeList's (MAL) public community score out of the personalized model 
 
 I used Marlesson's January 2020 MAL snapshot, downloaded as a ZIP from Kaggle \cite{dataset,crawler}. The three CSV files contain anime metadata, profiles, and reviews. I joined anime and reviews by numeric MAL title ID and matched handles after case and whitespace normalization. The raw files had 19,311 anime rows, 81,727 profile rows, and 192,112 review rows. I kept 16,216 unique catalog titles and 130,519 matched reviews covering 8,113 titles. Repeated review IDs accounted for 61,593 removed rows. Each reviewer--title pair could contribute one review. Duplicate profile records were merged by taking the union of favorites.
 
-For each retained review, I parsed \textit{Overall, Story, Animation, Sound, Character,} and \textit{Enjoyment}. Each valid 1--10 subscore was kept independently. The standalone review score supplied Overall when that field was invalid or missing. I removed scraped score headers, explicit rating strings, HTML markup, footers, and synopsis credits before building the text features. The final vocabulary covered 15,462 titles. Of those, 7,325 had both text sources, 7,985 had only a synopsis with usable terms, and 152 had only review prose. My own evaluation used the public MAL list retrieved through Jikan Edge \cite{jikan}. Of 357 entries, 306 had ratings and 237 matched the catalog. List status and progress also let the ranker exclude started titles.
+For each retained review, I parsed \textit{Overall, Story, Animation, Sound, Character,} and \textit{Enjoyment}. Each valid 1--10 subscore was kept independently. The standalone review score supplied Overall when that field was invalid or missing. I removed scraped score headers, explicit rating strings, HTML markup, footers, and synopsis credits before building the text features. The final vocabulary covered 15,462 titles. Of those, 7,325 had both text sources, 7,985 had only a synopsis with usable terms, and 152 had only review prose. The separate recommendation demo used my public MAL list retrieved through Jikan Edge \cite{jikan}. Of 357 entries, 306 had ratings and 237 matched the catalog. List status and progress also let the ranker exclude started titles.
 
 \section{Models}
 
@@ -75,17 +75,17 @@ L_u=\frac{1}{2m}\left[
 \lambda\lVert\boldsymbol{\beta}_u\rVert_2^2\right].
 \label{eq:ridge}
 \end{equation}
-The intercept $b_u$ is a fitted offset, $\boldsymbol{\beta}_u$ contains signed feature coefficients, and $\lambda$ penalizes large coefficients. I centered the inputs and targets over $U_u$ to fit the intercept, then backpropagated the squared-error gradient through the linear predictor. Each feature receives an update based on its value and the prediction error. SciPy's L-BFGS-B solver used the gradient to minimize the objective \cite{ridge,lbfgs}. The tuning split selected $\lambda=\PersonalPenalty$ and a minimum of \PersonalMinHistory{} usable ratings with variation. The fitted model separates its score and text contributions for ranking. The mixed benchmarks use ordinary ridge fits with the corresponding feature sets.
+The intercept $b_u$ is a fitted offset, $\boldsymbol{\beta}_u$ contains signed feature coefficients, and $\lambda$ penalizes large coefficients. I centered the inputs and targets over $U_u$ to fit the intercept, then backpropagated the squared-error gradient through the linear predictor. Each feature receives an update based on its value and the prediction error. SciPy's L-BFGS-B solver used the gradient to minimize the objective \cite{ridge,lbfgs}. The validation split selected $\lambda=\PersonalPenalty$ and a minimum of \PersonalMinHistory{} usable ratings with variation. The fitted model separates its score and text contributions for ranking. The mixed benchmarks use ordinary ridge fits with the corresponding feature sets.
 
 \subsection{Find similar reviewers}
 
 Each text taste profile is the normalized sum of an individual's rated-title text vectors weighted by $a_{ut}$. A title liked more than usual pulls the profile toward that title's text features. A title liked less pulls it away. I matched up to 100 reviewers with positive cosine similarity, the dot product between two unit-length profiles. Each match was multiplied by $n/(n+5)$, where $n$ is the peer's number of usable text ratings. This favors profiles supported by longer histories.
 
-The shared-title alternative uses positive Pearson correlation, a measure of linear agreement, on ratings for titles both people rated. If a pair shares $n$ titles, its correlation is multiplied by $n/(n+s)$, where $s$ is a shrinkage setting. The combined model adds half the text-profile match weight to any available shared-title weight. To score a candidate, I average peers' centered ratings for it using these combined weights, plus a small positive constant in the denominator that pulls weakly supported predictions toward zero. The personalized fit selected a minimum overlap of \PeerMinOverlap, $s=\PeerOverlapShrink$, and a denominator constant of \PeerEvidencePrior{} on tuning viewers. Text-profile matches can contribute even below the shared-title minimum.
+The shared-title alternative uses positive Pearson correlation, a measure of linear agreement, on ratings for titles both people rated. If a pair shares $n$ titles, its correlation is multiplied by $n/(n+s)$, where $s$ is a shrinkage setting. The combined model adds half the text-profile match weight to any available shared-title weight. To score a candidate, I average peers' centered ratings for it using these combined weights, plus a small positive constant in the denominator that pulls weakly supported predictions toward zero. The personalized fit selected a minimum overlap of \PeerMinOverlap, $s=\PeerOverlapShrink$, and a denominator constant of \PeerEvidencePrior{} on validation viewers. Text-profile matches can contribute even below the shared-title minimum.
 
 \subsection{Combine the signals and expose the controls}
 
-Let $f_{utk}$ be signal $k$ for viewer $u$ and title $t$. The three signals are the fitted review-score contribution, fitted text contribution, and similar-reviewer rating. Let $\sigma_k$ be the standard deviation of available predictions for signal $k$ on tuning cases. The final score is
+Let $f_{utk}$ be signal $k$ for viewer $u$ and title $t$. The three signals are the fitted review-score contribution, fitted text contribution, and similar-reviewer rating. Let $\sigma_k$ be the standard deviation of available predictions for signal $k$ on validation cases. The final score is
 \begin{equation}
 S_{ut}=\sum_{k=1}^{3} w_k\,z_{utk},
 \qquad
@@ -94,14 +94,14 @@ z_{utk}=\tanh(f_{utk}/\sigma_k),
 w_k=\frac{\exp(\theta_k)}{\sum_{\ell=1}^{3}\exp(\theta_\ell)}.
 \label{eq:blend}
 \end{equation}
-The hyperbolic tangent bounds each standardized contribution between $-1$ and $1$, so its assigned weight limits its influence. Missing signals contribute zero. If an enabled signal has no evidence for any candidate, I redistribute its weight proportionally among the remaining enabled signals. The parameters $\theta_k$ are fitted on tuning viewers. For titles $i$ and $j$ with $i$ rated higher, the pairwise loss is $\log(1+\exp[-(S_{ui}-S_{uj})])$. It is larger when the model gives the lower-rated title a higher score. I average these losses within each viewer, give viewers equal weight, and add a small squared penalty to the three parameters.
+The hyperbolic tangent bounds each standardized contribution between $-1$ and $1$, so its assigned weight limits its influence. Missing signals contribute zero. If an enabled signal has no evidence for any candidate, I redistribute its weight proportionally among the remaining enabled signals. The parameters $\theta_k$ are fitted on validation viewers. For titles $i$ and $j$ with $i$ rated higher, the pairwise loss is $\log(1+\exp[-(S_{ui}-S_{uj})])$. It is larger when the model gives the lower-rated title a higher score. I average these losses within each viewer, give viewers equal weight, and add a small squared penalty to the three parameters.
 
 A theme description can replace the learned text fit with a cosine match and contribute to the viewer's profile. With category weights, the score contribution uses $A_t=\sum_{d\in D_t}q_d m_{td}/\sum_{d\in D_t}q_d$, where $q_d$ is the chosen weight of review dimension $d$, $m_{td}$ its title mean, and $D_t$ the dimensions with valid ratings for title $t$. The standardized ranking effect is reduced by the fraction of requested weight supported by data. These controls can rank without a rating history, but the main evaluation leaves them blank to measure what the model learns from visible ratings.
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.89\linewidth]{figures/learning.pdf}
-\caption{What the model learned. Panel A shows review-score coefficients for the recommendation run with 237 available personal ratings. The coefficient is the change in predicted relative preference for a one-standard-deviation feature increase with other features fixed. Panel B shows the blend learned on the tuning users.}
+\caption{What the model learned. Panel A shows review-score coefficients for the recommendation run with 237 available personal ratings. The coefficient is the change in predicted relative preference for a one-standard-deviation feature increase with other features fixed. Panel B shows the blend learned on the validation reviewers.}
 \label{fig:learning}
 \end{figure}
 \FloatBarrier
@@ -110,7 +110,25 @@ Story and Character each received a coefficient near $+0.0975$. Enjoyment had a 
 
 \section{Evaluation and comparison conditions}
 
-I randomly assigned eligible reviewers to disjoint tuning and test groups using a fixed seed. The shared features and peer pool exclude the tuning, public test, and personal viewers' reviews and favorite lists. Candidate synopsis text is available catalog metadata. Within each viewer I held out about one quarter of rated titles by normalized title group, treating explicit season, part, and cour suffixes as related. This reduces some franchise overlap, although it cannot identify every sequel or spin-off. To support informative comparisons I required at least two distinct scores among the held-out titles. The resulting public evaluation contained 1,765 reviewers and 5,306 held-out ratings. The tuning evaluation included 1,782 reviewers and 5,125 held-out ratings. My single personal test hid 60 ratings and fit the preference profile with 177 visible ratings.
+I split the public reviewer histories by account using a fixed seed. The three sets have different jobs. The table gives their sizes before and after applying the evaluation requirement.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Split & Assigned reviewers & Evaluated reviewers & Held-out ratings \\
+\midrule
+\SplitRows
+\bottomrule
+\end{tabularx}
+\caption{Account-disjoint training, validation, and public test sets. Training reviewers supply shared features and peer ratings. The public test set supplies the final benchmark.}
+\label{tab:splits}
+\end{table}
+
+\textbf{Training.} I built the shared review-derived features and peer pool from the training side, which contributed 96,673 reviews. Candidate synopsis text is available catalog metadata. \textbf{Validation.} I used separate reviewers to choose model settings, estimate signal scales, and learn the blend. \textbf{Public test.} I fixed those settings before scoring 1,765 previously held-out reviewers and 5,306 of their ratings. My MAL list is used only in the recommendation demo.
+
+Within each validation and test viewer I reserved about a quarter of rated titles by normalized title group. Explicit season, part, and cour suffixes count as related titles, although some franchise relationships remain unrecognized. The model sees a viewer's other ratings to form their profile. The reserved ratings are the evaluation labels. I required at least two distinct held-out scores so there was a meaningful ordering to predict.
 
 I measured ranking accuracy using normalized discounted cumulative gain at 10 (NDCG@10) \cite{ndcg}. If $t_j$ is the title placed at rank $j$ out of $M$ held-out titles, then
 \begin{equation}
@@ -126,7 +144,7 @@ Here $p_u(r_{ut_j})$ is the held-out title's smoothed relevance from Equation~\r
 The MAL-only baseline orders candidates by their published community score. A shared-title peer model instead uses the target viewer's rating agreement with similar reviewers. The third baseline blends these two signals. This set shows how much ranking signal is available from broad audience consensus and from a personalized history without text.
 
 \textbf{Condition 2. Feature and peer comparisons within the hybrid.}
-I add the six score means and favorite counts, then synopsis text, then review prose in the joint text space. The feature variants share the same overlapping-peer configuration and tune the ridge and blend settings on the same grid. In the final peer comparison I hold the joint ridge settings and blend weights fixed and add taste-profile matches. Each model's signal scales are estimated on the tuning cases. This tests whether extra text helps directly through the content model or indirectly through viewer matching.
+I add the six score means and favorite counts, then synopsis text, then review prose in the joint text space. The feature variants share the same overlapping-peer configuration and tune the ridge and blend settings on the same grid. In the final peer comparison I hold the joint ridge settings and blend weights fixed and add taste-profile matches. Each model's signal scales are estimated on the validation cases. This tests whether extra text helps directly through the content model or indirectly through viewer matching.
 
 \textbf{Condition 3. Personalized ranking without the community score.}
 This model uses the three gradient-weighted signals from Equation~\ref{eq:blend}. It excludes aggregate favorite counts and the published community score. This comparison evaluates the complete personalized design and changes several aspects of the hybrid at once. Its score gap cannot be attributed solely to dropping MAL.
@@ -137,21 +155,21 @@ This model uses the three gradient-weighted signals from Equation~\ref{eq:blend}
 \centering
 \small
 \setlength{\tabcolsep}{7pt}
-\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
 \toprule
-Model & Tuning & Public test & Personal test \\
+Model & Validation & Public test \\
 \midrule
 \ResultRows
 \bottomrule
 \end{tabularx}
-\caption{Mean NDCG@10 under identical held-out candidates within each split. A plus sign denotes the next addition to the hybrid above. The personal column represents one viewer.}
+\caption{Mean NDCG@10 on the validation and public test sets. All models rank the same held-out candidates within each split. A plus sign denotes the next addition to the hybrid above.}
 \label{tab:results}
 \end{table}
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{figures/performance.pdf}
-\caption{Held-out rankings for selected conditions. The public result averages 1,765 reviewers. The personal point is one split, so its disagreement with the public average does not establish a population effect.}
+\caption{Held-out rankings for selected conditions across the same 1,765 public test reviewers. The dashed line marks the community-score benchmark.}
 \label{fig:results}
 \end{figure}
 
@@ -165,7 +183,7 @@ Among public reviewers, community score alone reached \CommunityPublic{}. The hy
 \end{figure}
 \FloatBarrier
 
-All four intervals in Figure~\ref{fig:paired} include zero. The best observed public hybrid therefore provides weak evidence of an improvement from any individual addition. The personalized-only model reached \OnlyPublic{} publicly and \OnlyPersonal{} on my list. For my 60 held-out titles, the community baseline reached \CommunityPersonal{}. On a separate recommendation pass using my entire available history, the personalized model ranked \textit{Kenpuu Denki Berserk} first. All three signals contributed positively, and similar-reviewer ratings made the largest contribution. This recommendation is a model output, with no observed rating from me in the experiment.
+All four intervals in Figure~\ref{fig:paired} include zero. The best observed public hybrid therefore provides weak evidence of an improvement from any individual addition. The personalized-only model reached \OnlyPublic{} on the public test set. In a separate recommendation demo using my available list history, the personalized model ranked \textit{Kenpuu Denki Berserk} first. All three signals contributed positively, and similar-reviewer ratings made the largest contribution. This recommendation is a model output, with no observed rating from me in the experiment.
 
 \section{Discussion}
 
@@ -173,7 +191,7 @@ The strong community baseline suggests that broad agreement about anime quality 
 
 Review prose expanded the available evidence but added little measured accuracy. The text features compress many different forms of writing, including plot details, release information, and reviewers' opinions, into the same representation. Some noise survives cleaning. The text profile's clearer contribution was finding more peers when shared ratings were scarce. With most paired cases tied and uncertainty around the average change, I would treat this as a coverage improvement that needs a larger test before calling it a ranking improvement.
 
-The public test ranks an average of three held-out titles per reviewer, and the personal test uses one split on one list. Neither evaluates discovery across the full catalog or whether a viewer actually enjoys a recommendation after watching it. A follow-up could use timestamped interactions and a historical community baseline, then evaluate recommendations with new viewing feedback. That setup would better distinguish broad quality from the kinds of viewer-specific differences this model is designed to capture.
+The public test ranks an average of three held-out titles per reviewer. It does not measure discovery across the full catalog or whether a viewer enjoys a novel recommendation after watching it. A follow-up could use timestamped interactions and a historical community baseline, then evaluate recommendations with new viewing feedback. That setup would better distinguish broad quality from the kinds of viewer-specific differences this model is designed to capture.
 
 \section{Code and reproducibility}
 

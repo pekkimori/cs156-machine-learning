@@ -1,6 +1,6 @@
 # Assignment 2 — Do anime reviews improve personalized recommendations?
 
-This project tests whether review scores, review prose, and synopsis text can personalize anime rankings. The final ranker uses review-score fit, learned text features, and similar reviewers. The evaluation includes MAL's published score as a benchmark.
+This project tests whether review scores, review prose, and synopsis text can personalize anime rankings. The final ranker uses review-score fit, learned text features, and similar reviewers. The evaluation includes MAL's published score as a benchmark on a separate public test set.
 
 ## Files
 
@@ -12,6 +12,16 @@ This project tests whether review scores, review prose, and synopsis text can pe
 | [report/results.json](report/results.json) | Aggregate values exported from the notebook |
 | [make_figures.py](make_figures.py) | Rebuilds the report figures and LaTeX result rows from those values |
 
+## Evaluation splits
+
+| Split | Assigned reviewers | Evaluated reviewers | Purpose |
+| --- | ---: | ---: | --- |
+| Training | 43,550 | — | Build shared features and the peer pool |
+| Validation | 2,167 | 1,782 | Choose model settings and learn ranking weights |
+| Public test | 2,167 | 1,765 | Score the fixed models on 5,306 held-out ratings |
+
+The three public groups are disjoint by reviewer account. For each validation and test viewer, the model uses a visible portion of that viewer's history to form a profile. Other ratings for that viewer supply the benchmark labels. The personal MAL list is a separate demo.
+
 ## Run the experiment
 
 From this directory, install the dependencies in a Python 3.13 environment and run all notebook cells. The saved outputs use the package versions in [requirements.txt](requirements.txt).
@@ -21,9 +31,9 @@ python -m pip install -r requirements.txt jupyterlab
 python -m jupyter lab anime-recommender.ipynb
 ```
 
-The notebook downloads the public Kaggle ZIP to a cache outside the repository. Set `DATASET_PATH` to the ZIP or to a directory with the three extracted CSVs to run from a local copy. The supplied personal run uses a public MAL anime list via Jikan Edge. Set `MAL_USERNAME` for a different public list, supply a local MAL export via `IMPORTED_LIST`, or turn off `FETCH_PERSONAL_LIST` to use the matching Kaggle reviewer history if available. Live list changes can change the personal split and recommendations.
+The notebook downloads the public Kaggle ZIP to a cache outside the repository. Set `DATASET_PATH` to the ZIP or to a directory with the three extracted CSVs to run from a local copy. The supplied personal run uses a public MAL anime list via Jikan Edge. Set `MAL_USERNAME` for a different public list, supply a local MAL export via `IMPORTED_LIST`, or turn off `FETCH_PERSONAL_LIST` to use the matching Kaggle reviewer history if available. Live list changes can change the recommendation demo. Its MAL list ratings are outside the benchmark.
 
-In **Set preferences and recommend titles**, `RANK_WEIGHTS` changes the relative influence of the three ranking signals. `ASPECT_WEIGHTS` and `PREFERENCE_TEXT` provide direct user preferences. The saved evaluation uses the learned weights with both stated preference inputs blank.
+In **Recommendation demo with a personal MAL list**, `RANK_WEIGHTS` changes the relative influence of the three ranking signals. `ASPECT_WEIGHTS` and `PREFERENCE_TEXT` provide direct user preferences. The saved evaluation uses the learned weights with both stated preference inputs blank.
 
 ## Build the report
 
