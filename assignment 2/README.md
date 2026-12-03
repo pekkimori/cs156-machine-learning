@@ -1,0 +1,36 @@
+# Assignment 2 — Do anime reviews improve personalized recommendations?
+
+This project tests whether review scores, review prose, and synopsis text can personalize anime rankings. The final ranker uses review-score fit, learned text features, and similar reviewers. The evaluation includes MAL's published score as a benchmark.
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| [anime-recommender.ipynb](anime-recommender.ipynb) | Executed notebook with data preparation, models, recommendations, and held-out comparisons |
+| [pipeline.md](pipeline.md) | Data sources, methods, and evaluation protocol |
+| [report/main.tex](report/main.tex) | Research report source for Overleaf |
+| [report/results.json](report/results.json) | Aggregate values exported from the notebook |
+| [make_figures.py](make_figures.py) | Rebuilds the report figures and LaTeX result rows from those values |
+
+## Run the experiment
+
+From this directory, install the dependencies in a Python 3.13 environment and run all notebook cells. The saved outputs use the package versions in [requirements.txt](requirements.txt).
+
+```bash
+python -m pip install -r requirements.txt jupyterlab
+python -m jupyter lab anime-recommender.ipynb
+```
+
+The notebook downloads the public Kaggle ZIP to a cache outside the repository. Set `DATASET_PATH` to the ZIP or to a directory with the three extracted CSVs to run from a local copy. The supplied personal run uses a public MAL anime list via Jikan Edge. Set `MAL_USERNAME` for a different public list, supply a local MAL export via `IMPORTED_LIST`, or turn off `FETCH_PERSONAL_LIST` to use the matching Kaggle reviewer history if available. Live list changes can change the personal split and recommendations.
+
+In **Set preferences and recommend titles**, `RANK_WEIGHTS` changes the relative influence of the three ranking signals. `ASPECT_WEIGHTS` and `PREFERENCE_TEXT` provide direct user preferences. The saved evaluation uses the learned weights with both stated preference inputs blank.
+
+## Build the report
+
+The notebook's final cell exports the performance scores, fitted weights, and paired bootstrap summaries to `report/results.json`. The repository includes the generated figures and LaTeX inputs. After a new run, regenerate them from this directory.
+
+```bash
+python make_figures.py
+```
+
+For Overleaf, upload `report/main.tex`, `report/result-values.tex`, `report/results-table.tex`, and the `report/figures/` directory, with `main.tex` at the project root. Compile with pdfLaTeX.
