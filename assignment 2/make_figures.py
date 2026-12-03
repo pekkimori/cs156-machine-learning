@@ -31,6 +31,13 @@ MODELS = {
     "Personalized only": "Personalized only (no MAL score)",
 }
 
+CONTROL_MODELS = {
+    "Mean-only (all titles tied)": "Mean baseline (all titles tied)",
+    "Assignment 1-style metadata ridge": "Assignment 1-style metadata ridge",
+    "Synopsis TF-IDF/SVD ridge": "Synopsis TF-IDF/SVD ridge",
+    "Synopsis MiniLM ridge": "Synopsis MiniLM ridge",
+}
+
 plt.rcParams.update({
     "font.family": "DejaVu Sans", "font.size": 9.2, "text.color": INK,
     "axes.labelcolor": INK, "axes.labelsize": 9.2, "axes.edgecolor": GRID,
@@ -143,10 +150,30 @@ def performance(results):
     save(fig, "performance")
 
 
+def controlled_comparison(results):
+    fig, ax = plt.subplots(figsize=(7.4, 2.1), layout="constrained")
+    labels = list(CONTROL_MODELS.values())
+    positions = np.arange(len(labels))
+    scores = [results["comparison"][key]["Public test NDCG@10"] for key in CONTROL_MODELS]
+    padding = max(0.003, (max(scores) - min(scores)) * 0.18)
+    ax.axvline(scores[0], color=MUTED, linewidth=1, linestyle="--")
+    ax.scatter(scores, positions, s=46, color=[ORANGE, BLUE, BLUE, TEAL], zorder=2)
+    for y, score in zip(positions, scores):
+        ax.text(score + 0.15 * padding, y, f"{score:.4f}", va="center", color=INK, fontsize=8.5)
+    ax.set(yticks=positions, yticklabels=labels,
+           xlim=(min(scores) - padding, max(scores) + 1.5 * padding),
+           xlabel="Mean public test NDCG@10")
+    ax.invert_yaxis()
+    ax.grid(axis="x", color=GRID, linewidth=0.7)
+    ax.set_axisbelow(True)
+    ax.tick_params(axis="y", length=0, pad=6)
+    save(fig, "controlled-comparison")
+
+
 def paired_changes(results):
     fig, ax = plt.subplots(figsize=(7.25, 2.15), layout="constrained")
-    names = list(results["paired"])
-    summary = list(results["paired"].values())
+    names = ("Review scores and favorites", "Synopsis text", "Review text with synopses", "Taste-profile peers")
+    summary = [results["paired"][name] for name in names]
     y = np.arange(len(names))
     mean = 1000 * np.asarray([row["mean"] for row in summary])
     low = 1000 * np.asarray([row["lower"] for row in summary])
@@ -169,6 +196,10 @@ def write_latex(results):
     for key, label in MODELS.items():
         values = " & ".join(f"{results['comparison'][key][column]:.4f}" for column in units)
         rows.append(f"{label} & {values} {row_end}")
+    control_rows = []
+    for key, label in CONTROL_MODELS.items():
+        values = " & ".join(f"{results['comparison'][key][column]:.4f}" for column in units)
+        control_rows.append(f"{label} & {values} {row_end}")
     split_rows = []
     for split in results["split_summary"]:
         counts = [split["Viewers assigned"], split["Eligible viewers"], split["Held-out ratings"]]
@@ -176,7 +207,8 @@ def write_latex(results):
         split_rows.append(f"{split['Split']} & {formatted} {row_end}")
     (ROOT / "results-table.tex").write_text(
         "\\newcommand{\\ResultRows}{%\n" + "\n".join(rows) + "\n}\n"
-        "\\newcommand{\\SplitRows}{%\n" + "\n".join(split_rows) + "\n}\n",
+        "\\newcommand{\\SplitRows}{%\n" + "\n".join(split_rows) + "\n}\n"
+        "\\newcommand{\\ControlRows}{%\n" + "\n".join(control_rows) + "\n}\n",
         encoding="utf-8",
     )
 
@@ -190,6 +222,13 @@ def write_latex(results):
     }
     for prefix, key in (("Only", "Personalized only"), ("Community", "MAL score")):
         macros[prefix + "Public"] = f"{results['comparison'][key][units[1]]:.4f}"
+    for prefix, key in (
+        ("MetadataEffect", "Metadata ridge vs mean"), ("EncoderEffect", "MiniLM vs TF-IDF"),
+    ):
+        values = results["paired"][key]
+        for suffix, field in (("Mean", "mean"), ("Low", "lower"), ("High", "upper")):
+            macros[prefix + suffix] = f"{values[field]:+.5f}"
+    macros["MatchedSynopsisTitles"] = f"{results['matched_synopsis_titles']:,}"
     contents = "".join(f"\\newcommand{{\\{name}}}{{{value}}}\n" for name, value in macros.items())
     (ROOT / "result-values.tex").write_text(contents, encoding="utf-8")
 
@@ -201,6 +240,7 @@ def main():
     learning(results)
     performance(results)
     paired_changes(results)
+    controlled_comparison(results)
     write_latex(results)
 
 

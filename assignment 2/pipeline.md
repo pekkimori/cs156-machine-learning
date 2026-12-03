@@ -20,6 +20,14 @@ flowchart LR
     B --> O[Recommendations]
 ```
 
+## Reused from Assignment 1
+
+Keep a constant baseline, ridge regression with an L2 penalty, and grouped title holdouts. The Assignment 1-style public comparator uses binary genre labels, release year, and log episode count. Assignment 1 predicted absolute ratings for one viewer. This comparator is refit to predict relative preference on the same public splits as the other rankers.
+
+## New in Assignment 2
+
+Use review scores, review and synopsis text, and profiles of similar reviewers to rank titles. Compare frozen MiniLM against lexical TF-IDF/SVD on the same first 64 words of each cleaned synopsis, reduced to 32 features with identical coverage for the two encoders. Both fits use the same ridge procedure. The tied mean baseline quantifies performance without any title-specific ordering.
+
 ## 1. Prepare the data
 
 Use Marlesson’s MyAnimeList snapshot. The notebook downloads the ZIP to a cache outside the project and accepts the ZIP or three extracted CSVs locally. [Kaggle dataset](https://www.kaggle.com/datasets/marlesson/myanimelist-dataset-animes-profiles-reviews) · [Crawler](https://github.com/marlesson/scrapy_myanimelist)

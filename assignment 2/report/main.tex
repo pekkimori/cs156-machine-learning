@@ -42,6 +42,18 @@ I used Marlesson's January 2020 MAL snapshot, downloaded as a ZIP from Kaggle \c
 
 For each retained review, I parsed \textit{Overall, Story, Animation, Sound, Character,} and \textit{Enjoyment}. Each valid 1--10 subscore was kept independently. The standalone review score supplied Overall when that field was invalid or missing. I removed scraped score headers, explicit rating strings, HTML markup, footers, and synopsis credits before building the text features. The final vocabulary covered 15,462 titles. Of those, 7,325 had both text sources, 7,985 had only a synopsis with usable terms, and 152 had only review prose. The separate recommendation demo used my public MAL list retrieved through Jikan Edge \cite{jikan}. Of 357 entries, 306 had ratings and 237 matched the catalog. List status and progress also let the ranker exclude started titles.
 
+\section{Relation to Assignment 1}
+
+\subsection{Reused methods}
+
+Assignment 1 asked how well catalog metadata could predict my absolute rating for a title. I kept its use of a constant baseline, regularized ridge regression, and grouped title holdouts. The metadata comparator in this report uses genre indicators, release year, and $\log(1+E)$ for episode count $E$. The logarithm compresses the gap between short and long series. I fill missing numeric values with the catalog median and standardize them. Each genre indicator is 1 if the title carries that label and 0 otherwise. The public snapshot has fewer metadata fields than the first assignment, so this is a port of its ridge approach using the fields available on the common catalog.
+
+The first assignment's held-out rating error motivates the new baseline. Its ridge MAE was 1.446 rating points, compared with 1.415 for predicting the training median \cite{assignmentone}. Here I refit the metadata model on the same visible histories and compare it with all other rankers on the same public test labels. The first assignment's MAE and the second assignment's NDCG answer different questions.
+
+\subsection{New methods and evaluation}
+
+Assignment 2 ranks titles by how much a viewer is likely to enjoy them relative to their own usual ratings. It uses separate public reviewer groups and adds review dimensions, text representations, and reviewer matching. I added two checks in response to the feedback. The mean-only ranker measures what happens when a model predicts the same preference for every title. The controlled synopsis experiment compares lexical TF-IDF with MiniLM, a model that reads text in context.
+
 \section{Models}
 
 \subsection{Compare ratings on a viewer's own scale}
@@ -64,6 +76,27 @@ For each title I averaged each review dimension using eligible reviews. I standa
 
 I pooled the cleaned reviews by title and treated its synopsis as a separate document. Term frequency--inverse document frequency (TF-IDF) upweights words that occur often in a document but rarely across documents. I kept words of at least three letters, removed common and site-specific words, and used up to 20,000 terms appearing in at least two documents. Each nonempty source vector had unit length before I combined and normalized the sources. If one source was missing, the other supplied the title vector. Truncated singular value decomposition (SVD) then compressed the word matrix into 32 coordinates that capture patterns of co-occurrence \cite{tfidf,svd}. The components retained 10.3\% of the measured TF-IDF variance. Words with large loadings help interpret a component, although components can mix themes and release-format vocabulary. I also fit a separate synopsis-only space for comparison.
 
+\subsection{Compare lexical and contextual synopsis features}
+
+For the lexical representation, let $c_{dw}$ count occurrences of word $w$ in document $d$, $D$ be the number of documents, and $D_w$ be the number containing $w$. Before unit normalization, a word present in the document receives weight
+\begin{equation}
+x_{dw}=(1+\ln c_{dw})\left(1+\ln\frac{1+D}{1+D_w}\right).
+\label{eq:tfidf}
+\end{equation}
+Absent words have weight zero. The first factor dampens repeated words and the second downweights words that appear in many documents. Truncated SVD projects each row onto the 32 leading right singular vectors of the document matrix. These are directions that preserve much of the matrix's structure using fewer coordinates.
+
+MiniLM uses a six-layer Transformer with pretrained weights \cite{minilm,modelcard}. It first divides a passage into subword tokens, which let it represent unfamiliar words through shorter pieces. Within an attention head the current vector for token $i$ produces a query $q_i$, while token $j$ supplies a key $k_j$ and a value $v_j$. The head compares query and key vectors using a dot product and then normalizes those comparisons:
+\begin{equation}
+a_{ij}=\frac{\exp(q_i^\mathsf{T}k_j/\sqrt{d_k})}
+ {\sum_{r\in M}\exp(q_i^\mathsf{T}k_r/\sqrt{d_k})},
+\qquad
+z_i=\sum_{j\in M}a_{ij}v_j .
+\label{eq:attention}
+\end{equation}
+Here $M$ contains the valid token positions, and $d_k$ is the query and key dimension. The square-root factor limits growth in dot-product magnitude as the dimension increases. Each head computes its own weighted average $z_i$, so a token's representation depends on surrounding words. The feed-forward sublayer applies GELU, $g(x)=x\Phi(x)$, where $\Phi$ is the standard normal cumulative distribution. GELU smoothly suppresses strongly negative inputs while passing large positive inputs through.
+
+After the six layers, mean pooling averages the final vectors over valid tokens to produce one 384-dimensional passage embedding. I normalize that vector, reduce it to 32 dimensions with SVD, and normalize and center the reduced features. Both encoders receive up to 64 words from the same cleaned synopsis and cover the same \MatchedSynopsisTitles{} titles. Both use the same ridge training and validation procedure. MiniLM's encoder stays frozen, and the separate review-based hybrid still uses its original TF-IDF/SVD features.
+
 \subsection{Learn a linear preference model for each viewer}
 
 For title $t$, $\boldsymbol{x}_t$ contains six standardized review scores and 32 centered text coordinates. I estimated a weight for each feature by fitting ridge regression to the viewer's visible preferences. If $U_u\subseteq H_u$ is the subset with score or text evidence and $m=|U_u|$, the model and objective are
@@ -75,13 +108,18 @@ L_u=\frac{1}{2m}\left[
 \lambda\lVert\boldsymbol{\beta}_u\rVert_2^2\right].
 \label{eq:ridge}
 \end{equation}
-The intercept $b_u$ is a fitted offset, $\boldsymbol{\beta}_u$ contains signed feature coefficients, and $\lambda$ penalizes large coefficients. I centered the inputs and targets over $U_u$ to fit the intercept, then backpropagated the squared-error gradient through the linear predictor. Each feature receives an update based on its value and the prediction error. SciPy's L-BFGS-B solver used the gradient to minimize the objective \cite{ridge,lbfgs}. The validation split selected $\lambda=\PersonalPenalty$ and a minimum of \PersonalMinHistory{} usable ratings with variation. The fitted model separates its score and text contributions for ranking. The mixed benchmarks use ordinary ridge fits with the corresponding feature sets.
+The intercept $b_u$ is a fitted offset, $\boldsymbol{\beta}_u$ contains signed feature coefficients, and $\lambda$ penalizes large coefficients. I centered the inputs and targets over $U_u$ to fit the intercept, then backpropagated the squared-error gradient through the linear predictor. Each coefficient's gradient is $m^{-1}\left[\sum_{t\in U_u}(\widehat a_{ut}-a_{ut})x_{tj}+\lambda\beta_{uj}\right]$, where $j$ indexes the feature, $x_{tj}$ is its centered value, and $\beta_{uj}$ its weight. SciPy's L-BFGS-B solver used this gradient to minimize the objective \cite{ridge,lbfgs}. The validation split selected $\lambda=\PersonalPenalty$ and a minimum of \PersonalMinHistory{} usable ratings with variation. The fitted model separates its score and text contributions for ranking. The mixed benchmarks use ordinary ridge fits with the corresponding feature sets.
 
 \subsection{Find similar reviewers}
 
 Each text taste profile is the normalized sum of an individual's rated-title text vectors weighted by $a_{ut}$. A title liked more than usual pulls the profile toward that title's text features. A title liked less pulls it away. I matched up to 100 reviewers with positive cosine similarity, the dot product between two unit-length profiles. Each match was multiplied by $n/(n+5)$, where $n$ is the peer's number of usable text ratings. This favors profiles supported by longer histories.
 
-The shared-title alternative uses positive Pearson correlation, a measure of linear agreement, on ratings for titles both people rated. If a pair shares $n$ titles, its correlation is multiplied by $n/(n+s)$, where $s$ is a shrinkage setting. The combined model adds half the text-profile match weight to any available shared-title weight. To score a candidate, I average peers' centered ratings for it using these combined weights, plus a small positive constant in the denominator that pulls weakly supported predictions toward zero. The personalized fit selected a minimum overlap of \PeerMinOverlap, $s=\PeerOverlapShrink$, and a denominator constant of \PeerEvidencePrior{} on validation viewers. Text-profile matches can contribute even below the shared-title minimum.
+The shared-title alternative uses positive Pearson correlation, a measure of linear agreement, on ratings for titles both people rated. If a pair shares $n$ titles, its correlation is multiplied by $n/(n+s)$, where $s$ is a shrinkage setting. The combined model adds half the text-profile match weight to any available shared-title weight. If $V_t$ contains the peers who rated title $t$ and $w_{uv}$ is the combined weight for peer $v$, the peer prediction is
+\begin{equation}
+P_{ut}=\frac{\sum_{v\in V_t}w_{uv}a_{vt}}{\gamma+\sum_{v\in V_t}w_{uv}}.
+\label{eq:peer}
+\end{equation}
+The positive constant $\gamma$ pulls weakly supported predictions toward zero. The personalized fit selected a minimum overlap of \PeerMinOverlap, $s=\PeerOverlapShrink$, and a denominator constant of \PeerEvidencePrior{} on validation viewers. Text-profile matches can contribute even below the shared-title minimum.
 
 \subsection{Combine the signals and expose the controls}
 
@@ -146,11 +184,40 @@ The MAL-only baseline orders candidates by their published community score. A sh
 \textbf{Condition 2. Feature and peer comparisons within the hybrid.}
 I add the six score means and favorite counts, then synopsis text, then review prose in the joint text space. The feature variants share the same overlapping-peer configuration and tune the ridge and blend settings on the same grid. In the final peer comparison I hold the joint ridge settings and blend weights fixed and add taste-profile matches. Each model's signal scales are estimated on the validation cases. This tests whether extra text helps directly through the content model or indirectly through viewer matching.
 
-\textbf{Condition 3. Personalized ranking without the community score.}
+\textbf{Condition 3. Mean baseline, metadata, and two text representations.}
+The mean baseline gives every candidate the same score, so tie-averaged NDCG measures the expected ranking without title-specific information. Each learned condition uses the same visible viewer histories, regularization grid, and public test candidates. Comparing the two text encoders holds the input synopsis, availability mask, feature count, and downstream model fixed.
+
+\textbf{Condition 4. Personalized ranking without the community score.}
 This model uses the three gradient-weighted signals from Equation~\ref{eq:blend}. It excludes aggregate favorite counts and the published community score. This comparison evaluates the complete personalized design and changes several aspects of the hybrid at once. Its score gap cannot be attributed solely to dropping MAL.
 
 \section{Results}
 
+\subsection{Controlled comparison with Assignment 1-style metadata}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
+\toprule
+Model & Validation & Public test \\
+\midrule
+\ControlRows
+\bottomrule
+\end{tabularx}
+\caption{Mean NDCG@10 for the controlled comparison. All rows use the same public reviewer splits and test labels. The two synopsis rows also match inputs and feature count.}
+\label{tab:controlled}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.91\linewidth]{figures/controlled-comparison.pdf}
+\caption{Public test performance of the tied baseline, the Assignment 1-style metadata model, and the two synopsis encoders. The dashed line is the tied baseline.}
+\label{fig:controlled}
+\end{figure}
+
+The metadata model's paired change over the tied baseline was $\MetadataEffectMean$ NDCG@10, with a 95\% viewer-bootstrap interval of $[\MetadataEffectLow,\MetadataEffectHigh]$. Replacing the lexical representation with MiniLM changed NDCG@10 by $\EncoderEffectMean$, with an interval of $[\EncoderEffectLow,\EncoderEffectHigh]$. The metadata model ranked highest among these four conditions. The MiniLM interval includes zero, so this test gives limited evidence of an encoder advantage.
+
+\subsection{Review-based ranking and peer matching}
 \begin{table}[H]
 \centering
 \small
@@ -189,6 +256,8 @@ All four intervals in Figure~\ref{fig:paired} include zero. The best observed pu
 
 The strong community baseline suggests that broad agreement about anime quality explains much of the ordering on this dataset. Community averages summarize many viewers, while the public review histories often offer only a few visible examples. In addition, the community-score snapshot was not reconstructed from the training viewers. It may include opinions from reviewers in the test set, which could favor it as an offline benchmark. The lower personalized-only score shows the accuracy cost in this experiment of relying on individual taste and review-derived evidence. The explicit weights remain useful when someone wants a ranking that follows a stated priority.
 
+The metadata comparison addresses the concern that the model may simply predict a viewer's usual score. The metadata model and the combined review-based ranker both scored above the tied baseline on the same cases. Genre labels can describe recurring interests even in short rating histories. The synopsis encoders get only a short plot description, and their ridge fits must learn what the viewer values from the few visible ratings. Broader genre labels may therefore be easier to use here. A comparison with longer passages or independently varied feature sizes could test that explanation.
+
 Review prose expanded the available evidence but added little measured accuracy. The text features compress many different forms of writing, including plot details, release information, and reviewers' opinions, into the same representation. Some noise survives cleaning. The text profile's clearer contribution was finding more peers when shared ratings were scarce. With most paired cases tied and uncertainty around the average change, I would treat this as a coverage improvement that needs a larger test before calling it a ranking improvement.
 
 The public test ranks an average of three held-out titles per reviewer. It does not measure discovery across the full catalog or whether a viewer enjoys a novel recommendation after watching it. A follow-up could use timestamped interactions and a historical community baseline, then evaluate recommendations with new viewing feedback. That setup would better distinguish broad quality from the kinds of viewer-specific differences this model is designed to capture.
@@ -197,7 +266,7 @@ The public test ranks an average of three held-out titles per reviewer. It does 
 
 The \href{https://github.com/pekkimori/cs156-machine-learning/tree/main/assignment\%202}{Assignment 2 GitHub directory} contains the executed notebook with saved outputs, setup instructions, aggregate results, figure-generation code, and this report's LaTeX sources. The Kaggle archive is cached locally and the notebook supports a local MAL export for reruns. The repository includes the experiment code and derived results for this run.
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{99}
 \small\setlength{\itemsep}{2pt}
 \bibitem{dataset} Marlesson. \textit{Anime Dataset with Reviews -- MyAnimeList}.
 \href{https://www.kaggle.com/datasets/marlesson/myanimelist-dataset-animes-profiles-reviews}{Kaggle dataset}.
@@ -208,5 +277,9 @@ The \href{https://github.com/pekkimori/cs156-machine-learning/tree/main/assignme
 \bibitem{ridge} scikit-learn. \textit{Ridge}. \href{https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.Ridge.html}{API reference}.
 \bibitem{lbfgs} SciPy. \textit{minimize with L-BFGS-B}. \href{https://docs.scipy.org/doc/scipy/reference/optimize.minimize-lbfgsb.html}{API reference}.
 \bibitem{ndcg} Kalervo J\"arvelin and Jaana Kek\"al\"ainen. Cumulated Gain-Based Evaluation of IR Techniques. \textit{ACM Transactions on Information Systems}, 20(4), 422--446, 2002. \href{https://doi.org/10.1145/582415.582418}{DOI}.
+\bibitem{assignmentone} \textit{Assignment 1: Can Machine Learning Understand My Anime Taste?}
+\href{https://github.com/pekkimori/cs156-machine-learning/blob/main/assignment\%201/results/model_comparison.csv}{Held-out results table}.
+\bibitem{minilm} Wenhui Wang et al. MiniLM: Deep Self-Attention Distillation for Task-Agnostic Compression of Pre-Trained Transformers. \textit{NeurIPS}, 2020. \href{https://arxiv.org/abs/2002.10957}{Paper}.
+\bibitem{modelcard} Sentence Transformers. \textit{all-MiniLM-L6-v2}. \href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}{Model card}.
 \end{thebibliography}
 \end{document}

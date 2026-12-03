@@ -28,6 +28,22 @@
       "Validation NDCG@10": 0.960081476705,
       "Public test NDCG@10": 0.964294097012
     },
+    "Mean-only (all titles tied)": {
+      "Validation NDCG@10": 0.927703138386,
+      "Public test NDCG@10": 0.926163122905
+    },
+    "Assignment 1-style metadata ridge": {
+      "Validation NDCG@10": 0.93509788177,
+      "Public test NDCG@10": 0.93054386913
+    },
+    "Synopsis TF-IDF/SVD ridge": {
+      "Validation NDCG@10": 0.929038262859,
+      "Public test NDCG@10": 0.927658681686
+    },
+    "Synopsis MiniLM ridge": {
+      "Validation NDCG@10": 0.932861269654,
+      "Public test NDCG@10": 0.928539007033
+    },
     "Personalized only": {
       "Validation NDCG@10": 0.9463746935,
       "Public test NDCG@10": 0.949259416348
@@ -65,6 +81,22 @@
       "improved": 98,
       "declined": 85,
       "tied": 1582
+    },
+    "Metadata ridge vs mean": {
+      "mean": 0.004380746224610591,
+      "lower": 0.0015178771131319994,
+      "upper": 0.007235651975063078,
+      "improved": 606,
+      "declined": 513,
+      "tied": 646
+    },
+    "MiniLM vs TF-IDF": {
+      "mean": 0.0008803253477375985,
+      "lower": -0.002181915174124732,
+      "upper": 0.003979006012840351,
+      "improved": 489,
+      "declined": 468,
+      "tied": 808
     }
   },
   "blend_weights": {
@@ -110,6 +142,8 @@
     }
   ],
   "training_reviews": 96673,
+  "matched_synopsis_titles": 15347,
+  "metadata_titles": 16215,
   "personal_model": {
     "ridge_penalty": 10.0,
     "min_history": 2,

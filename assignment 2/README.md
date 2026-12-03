@@ -10,7 +10,12 @@ This project tests whether review scores, review prose, and synopsis text can pe
 | [pipeline.md](pipeline.md) | Data sources, methods, and evaluation protocol |
 | [report/main.tex](report/main.tex) | Research report source for Overleaf |
 | [report/results.json](report/results.json) | Aggregate values exported from the notebook |
+| [comparison_features.py](comparison_features.py) | Public metadata features and cached MiniLM embeddings |
 | [make_figures.py](make_figures.py) | Rebuilds the report figures and LaTeX result rows from those values |
+
+## Relationship to Assignment 1
+
+This assignment reuses a constant baseline, ridge regression, and grouped title holdouts. A public-catalog version of the Assignment 1 metadata model uses genre indicators, release year, and episode count. It is re-fit on the same public split as the other rankers. The raw-text comparison gives lexical TF-IDF/SVD and frozen MiniLM the same truncated synopses and feature count. The final review-based model combines reviewer profiles, review scores, and text.
 
 ## Evaluation splits
 
@@ -31,7 +36,7 @@ python -m pip install -r requirements.txt jupyterlab
 python -m jupyter lab anime-recommender.ipynb
 ```
 
-The notebook downloads the public Kaggle ZIP to a cache outside the repository. Set `DATASET_PATH` to the ZIP or to a directory with the three extracted CSVs to run from a local copy. The supplied personal run uses a public MAL anime list via Jikan Edge. Set `MAL_USERNAME` for a different public list, supply a local MAL export via `IMPORTED_LIST`, or turn off `FETCH_PERSONAL_LIST` to use the matching Kaggle reviewer history if available. Live list changes can change the recommendation demo. Its MAL list ratings are outside the benchmark.
+The notebook downloads the public Kaggle ZIP to a cache outside the repository. Set `DATASET_PATH` to the ZIP or to a directory with the three extracted CSVs to run from a local copy. The supplied personal run uses a public MAL anime list via Jikan Edge. Set `MAL_USERNAME` for a different public list, supply a local MAL export via `IMPORTED_LIST`, or turn off `FETCH_PERSONAL_LIST` to use the matching Kaggle reviewer history if available. The first MiniLM run downloads a pinned pretrained model and caches the synopsis embeddings locally. Live list changes can change the recommendation demo. Its MAL list ratings are outside the benchmark.
 
 In **Recommendation demo with a personal MAL list**, `RANK_WEIGHTS` changes the relative influence of the three ranking signals. `ASPECT_WEIGHTS` and `PREFERENCE_TEXT` provide direct user preferences. The saved evaluation uses the learned weights with both stated preference inputs blank.
 
