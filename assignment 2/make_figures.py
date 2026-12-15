@@ -52,53 +52,125 @@ def save(fig, name):
     plt.close(fig)
 
 
-def pipeline():
-    fig, ax = plt.subplots(figsize=(7.6, 3.0))
-    ax.set(xlim=(0, 12.1), ylim=(-0.13, 4.65))
+def pipeline(results):
+    fig, ax = plt.subplots(figsize=(8.2, 7.55))
+    fig.subplots_adjust(left=0, right=1, bottom=0, top=1)
+    ax.set(xlim=(0, 14), ylim=(0.52, 14.12))
     ax.axis("off")
+    validation_color = "#85541d"
+    neutral_fill = "#f6f8fb"
 
-    def box(x, y, width, title, subtitle, *, fill="#f1f6fa", color=BLUE):
+    def panel_heading(y, heading):
+        ax.text(0.15, y, heading, va="top", fontsize=12.7, fontweight="bold", color=INK)
+
+    def card(x, y, width, height, title, detail, *,
+             stroke=BLUE, fill="white", tag="", light=False):
         ax.add_patch(FancyBboxPatch(
-            (x, y - 0.43), width, 0.86, boxstyle="round,pad=0.035,rounding_size=0.08",
-            facecolor=fill, edgecolor=color, linewidth=0.85,
+            (x, y), width, height, boxstyle="round,pad=0.018,rounding_size=0.15",
+            linewidth=0.9, edgecolor=stroke, facecolor=fill, zorder=3,
         ))
-        ax.text(x + width / 2, y + 0.12, title, ha="center", va="center",
-                fontsize=7.6, fontweight="bold", color=INK)
-        ax.text(x + width / 2, y - 0.16, subtitle, ha="center", va="center",
-                fontsize=6.8, color=MUTED)
+        offset = 0.23
+        if tag:
+            ax.text(x + 0.19, y + height - offset, tag, va="top",
+                    fontsize=7.8, fontweight="bold", color=stroke, zorder=4)
+            offset = 0.55
+        ax.text(x + 0.19, y + height - offset, title, va="top",
+                fontsize=9.8, fontweight="bold", color="white" if light else INK, zorder=4)
+        ax.text(x + 0.19, y + height - offset - 0.33, detail, va="top",
+                fontsize=7.9, color="#e2edf5" if light else MUTED, zorder=4)
 
-    def arrow(a, b, color=MUTED, style="-"):
-        ax.add_patch(FancyArrowPatch(a, b, arrowstyle="-|>", mutation_scale=8,
-                                    linewidth=0.9, color=color, linestyle=style))
+    def connect(*points, color=MUTED, dashed=False):
+        style = (0, (3.2, 2.3)) if dashed else "-"
+        if len(points) > 2:
+            xs, ys = zip(*points[:-1])
+            ax.plot(xs, ys, color=color, linewidth=1.05,
+                    linestyle=style, solid_capstyle="round", zorder=1)
+        ax.add_patch(FancyArrowPatch(
+            points[-2], points[-1], arrowstyle="-|>", mutation_scale=9, linewidth=1.05,
+            linestyle=style, color=color, shrinkA=0, shrinkB=2, zorder=2,
+        ))
 
-    for x, label in [(0.05, "INPUTS"), (3.02, "FEATURES"), (6.13, "SIGNALS"), (9.83, "OUTPUTS")]:
-        ax.text(x, 4.40, label, fontsize=7.6, weight="bold", color=MUTED)
+    def model_family(x, width, heading, rows, *, color, fill):
+        bottom, top = 0.70, 6.47
+        ax.add_patch(FancyBboxPatch(
+            (x, bottom), width, top - bottom, boxstyle="round,pad=0.015,rounding_size=0.16",
+            facecolor=fill, edgecolor=GRID, linewidth=0.8,
+        ))
+        ax.text(x + 0.20, top - 0.22, heading, va="top",
+                fontsize=9.2, fontweight="bold", color=color)
+        ax.plot([x + 0.20, x + width - 0.20], [5.91, 5.91], color=GRID, linewidth=0.8)
+        for y, title, detail in rows:
+            ax.text(x + 0.20, y, title, va="top", fontsize=9.1, fontweight="bold", color=INK)
+            ax.text(x + 0.20, y - 0.32, detail, va="top", fontsize=7.9, color=MUTED, linespacing=1.27)
 
-    rows = (
-        (3.68, "Review subscores", "Ratings from 1 to 10",
-         "Title score means", "Six standardized scores", "Review-score fit", "Fitted to the viewer"),
-        (2.59, "Reviews + synopses", "Cleaned per title",
-         "Shared text space", "TF-IDF + 32 coordinates", "Text fit", "Fitted to the viewer"),
-        (1.50, "Rating histories", "Reviews and MAL list",
-         "Relative preferences", "Centered percentiles", "Similar reviewers", "Overlap and text profiles"),
-    )
-    for y, title, subtitle, feature, feature_sub, signal, signal_sub in rows:
-        box(0.05, y, 2.53, title, subtitle)
-        box(3.02, y, 2.65, feature, feature_sub)
-        box(6.13, y, 2.82, signal, signal_sub, fill="#eaf5f3", color=TEAL)
-        arrow((2.62, y), (2.97, y))
-        arrow((5.71, y), (6.08, y))
-    arrow((5.71, 2.34), (6.08, 1.80), color=TEAL)
+    counts = {row["Split"]: row for row in results["split_summary"]}
+    train = counts["Training"]["Viewers assigned"]
+    validation = counts["Validation"]["Eligible viewers"]
+    tested = counts["Public test"]["Eligible viewers"]
+    hidden = counts["Public test"]["Held-out ratings"]
 
-    box(9.83, 2.59, 2.19, "Ranked anime", "Learned blend",
-        fill="#eaf5f3", color=TEAL)
-    for y, end in [(3.68, 2.79), (2.59, 2.59), (1.50, 2.39)]:
-        arrow((8.99, y), (9.78, end), color=TEAL)
+    panel_heading(13.92, "A. Data, model selection, and test protocol")
+    connect((3.52, 12.91), (3.91, 12.91))
+    connect((8.54, 12.91), (8.98, 12.91))
+    ax.plot([2.24, 11.43], [12.16, 12.16], color=MUTED, linewidth=1.05, zorder=1)
+    ax.plot([11.43, 11.43], [12.44, 12.16], color=MUTED, linewidth=1.05, zorder=1)
+    for x, color in [(2.24, BLUE), (6.81, validation_color), (11.43, TEAL)]:
+        connect((x, 12.16), (x, 11.88), color=color)
 
-    box(6.13, 0.42, 2.82, "Community score", "MAL snapshot benchmark", fill="#fbf0ea", color=ORANGE)
-    box(9.83, 0.42, 2.19, "Public test", "NDCG@10", fill="#fbf0ea", color=ORANGE)
-    arrow((9.0, 0.42), (9.78, 0.42), color=ORANGE, style="--")
-    arrow((10.93, 2.11), (10.93, 0.90), color=TEAL)
+    connect((4.33, 11.23), (4.60, 11.23), color=BLUE)
+    connect((2.24, 10.59), (2.24, 10.04), color=BLUE)
+    connect((6.81, 10.59), (6.81, 10.04), color=validation_color)
+    connect((11.43, 10.59), (11.43, 10.32), (10.15, 10.32), (10.15, 10.04), color=TEAL)
+    connect((11.43, 10.32), (12.58, 10.32), (12.58, 10.04), color=ORANGE, dashed=True)
+    connect((4.40, 9.11), (4.40, 8.87), (5.77, 8.87), (5.77, 8.59), color=BLUE)
+    connect((10.15, 9.11), (10.15, 8.88), (8.43, 8.88), (8.43, 8.59), color=TEAL)
+    connect((9.49, 8.10), (10.05, 8.10), color=TEAL)
+    connect((12.58, 9.11), (12.58, 8.59), color=ORANGE, dashed=True)
+
+    card(0.15, 12.44, 3.37, 0.94, "MyAnimeList snapshot", "Anime, profiles, and reviews")
+    card(3.91, 12.44, 4.63, 0.94, "Join and clean", "Match IDs, validate scores, clean text")
+    card(8.98, 12.44, 4.77, 0.94, "Split by reviewer account", "Assign each account to one set")
+
+    card(0.15, 10.59, 4.18, 1.29, "Build shared features", "Review scores, text vectors, peer pool",
+         stroke=BLUE, fill="#edf4fa", tag=f"TRAINING   /   {train:,} reviewers")
+    card(4.60, 10.59, 4.42, 1.29, "Select model settings", "Tune ridge, peer settings, and blend",
+         stroke=validation_color, fill="#fcf4e6", tag=f"VALIDATION   /   {validation:,} evaluated")
+    card(9.29, 10.59, 4.46, 1.29, "Hold out title groups", "Split each viewer's rating history",
+         stroke=TEAL, fill="#ecf7f4", tag=f"PUBLIC TEST   /   {tested:,} evaluated")
+
+    card(0.15, 9.11, 8.46, 0.93, "Fixed shared features and settings",
+         "Training features, peer pool, and validation-selected parameters",
+         stroke=BLUE, fill=neutral_fill)
+    card(8.99, 9.11, 2.30, 0.93, "Visible ratings", "Fit viewer profile",
+         stroke=TEAL, fill="#ecf7f4")
+    card(11.56, 9.11, 2.19, 0.93, "Hidden ratings", f"{hidden:,} test labels",
+         stroke=ORANGE, fill="#fbf0ea")
+    card(4.63, 7.62, 4.86, 0.97, "Rank the same held-out titles", "Run each model below on these candidates",
+         stroke=TEAL, fill="#ecf7f4")
+    card(10.05, 7.62, 3.70, 0.97, "Measure NDCG@10", "Compare ranks with hidden ratings",
+         stroke=INK, fill=INK, light=True)
+
+    panel_heading(7.08, "B. Models compared on the public test set")
+    model_family(0.15, 4.16, "REFERENCE BASELINES", [
+        (5.68, "Mean-only", "All titles receive the same prediction."),
+        (4.67, "MAL community score", "Order by the published title score."),
+        (3.66, "Shared-title peers", "Predict from reviewers with similar\nratings on mutually rated titles."),
+        (2.37, "Shared-title peers + MAL", "Combine peer predictions and the\npublished score."),
+    ], color=MUTED, fill=neutral_fill)
+    model_family(4.57, 4.18, "RIDGE FEATURE COMPARISONS", [
+        (5.68, "Assignment 1-style metadata", "Genres, release year, and\nlog episode count."),
+        (4.39, "Synopsis TF-IDF/SVD", "First 64 words → TF-IDF →\n32 lexical features."),
+        (3.10, "Synopsis MiniLM/SVD", "Same words → frozen MiniLM →\n32 contextual features."),
+    ], color=BLUE, fill="#edf4fa")
+    model_family(9.01, 4.74, "REVIEW-BASED RANKERS", [
+        (5.68, "Scores + favorites hybrid", "Ridge + shared-title peers + MAL."),
+        (4.86, "+ Synopsis features", "Add synopsis TF-IDF/SVD to ridge."),
+        (4.04, "+ Review prose", "Use joint review/synopsis features."),
+        (3.22, "+ Taste-profile peers", "Add cosine matches between viewers."),
+        (2.20, "Personalized only", "Score ridge, joint text fit, and taste peers.\nLearned blend with zero MAL weight."),
+    ], color=TEAL, fill="#ecf7f4")
+    ax.plot([9.21, 13.55], [2.50, 2.50], color="#badad4", linewidth=0.8)
+
     save(fig, "pipeline")
 
 
@@ -236,7 +308,7 @@ def write_latex(results):
 def main():
     results = json.loads((ROOT / "results.json").read_text(encoding="utf-8"))
     FIGURES.mkdir(exist_ok=True)
-    pipeline()
+    pipeline(results)
     learning(results)
     performance(results)
     paired_changes(results)

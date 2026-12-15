@@ -1,0 +1,175 @@
+{
+  "metrics": {
+    "Personalized ranker": {
+      "Validation NDCG@10": 0.9463746935,
+      "Public test NDCG@10": 0.949259416348
+    },
+    "MAL community score": {
+      "Validation NDCG@10": 0.959529576425,
+      "Public test NDCG@10": 0.963007602461
+    },
+    "All titles tied": {
+      "Validation NDCG@10": 0.927703138386,
+      "Public test NDCG@10": 0.926163122905
+    },
+    "Catalog metadata ridge": {
+      "Validation NDCG@10": 0.935174933909,
+      "Public test NDCG@10": 0.930558286388
+    }
+  },
+  "ablations": {
+    "Add text-based peer matches": {
+      "variant_validation": 0.9431490119446321,
+      "variant_test": 0.9442955037812532,
+      "coverage_before": 0.4001130795326046,
+      "coverage_after": 0.5921598190727478,
+      "mean": 0.004963912567235434,
+      "low": 0.0027663598666382893,
+      "high": 0.007140347565014143
+    },
+    "Add review prose": {
+      "variant_validation": 0.9448039475046611,
+      "variant_test": 0.944653907327656,
+      "coverage_before": 0.7551828119110441,
+      "coverage_after": 0.7566905390124388,
+      "mean": 0.004605509020832609,
+      "low": 0.0022229338880061715,
+      "high": 0.007136833194476176
+    }
+  },
+  "encoder_comparison": {
+    "metrics": {
+      "Synopsis TF-IDF/SVD ridge": {
+        "Validation NDCG@10": 0.9291008817264994,
+        "Public test NDCG@10": 0.9272041688165651
+      },
+      "Synopsis MiniLM ridge": {
+        "Validation NDCG@10": 0.933120929685133,
+        "Public test NDCG@10": 0.9284008641684965
+      }
+    },
+    "matched_titles": 15347,
+    "dimensions": 32,
+    "paired_difference": {
+      "mean": 0.0011966953519314727,
+      "low": -0.001986071765466764,
+      "high": 0.004190598424425183
+    }
+  },
+  "signal_scales": {
+    "Review scores": 0.1000884941799042,
+    "Text features": 0.009317697636020921,
+    "Similar reviewers": 0.12398879437289516
+  },
+  "blend_weights": {
+    "Review scores": 0.3581647424254273,
+    "Text features": 0.25100972681108513,
+    "Similar reviewers": 0.3908255307634876
+  },
+  "signal_coverage": {
+    "Review scores": 0.7393516773464003,
+    "Text features": 0.7566905390124388,
+    "Similar reviewers": 0.5921598190727478
+  },
+  "any_coverage": 0.7566905390124388,
+  "split_summary": [
+    {
+      "Split": "Training",
+      "Assigned reviewers": 43550,
+      "Evaluated reviewers": null,
+      "Excluded reviewers": null,
+      "Held-out ratings": null
+    },
+    {
+      "Split": "Validation",
+      "Assigned reviewers": 2167,
+      "Evaluated reviewers": 1782,
+      "Excluded reviewers": 385,
+      "Held-out ratings": 5125
+    },
+    {
+      "Split": "Public test",
+      "Assigned reviewers": 2167,
+      "Evaluated reviewers": 1765,
+      "Excluded reviewers": 402,
+      "Held-out ratings": 5306
+    }
+  ],
+  "training_reviews": 96673,
+  "catalog_titles": 16216,
+  "review_count": 130519,
+  "text_titles": 15462,
+  "text_dimensions": 32,
+  "personal_model": {
+    "ridge_penalty": 10.0,
+    "min_history": 2,
+    "peer_min_overlap": 2,
+    "peer_overlap_shrink": 5.0,
+    "peer_evidence_prior": 0.5
+  },
+  "rating_source": "Jikan Edge anime list",
+  "personal_ratings": 237,
+  "top_title": "Kenpuu Denki Berserk",
+  "score_coefficients": {
+    "Overall": 0.02733116617159025,
+    "Story": 0.09748134798853564,
+    "Animation": 0.08777156954727838,
+    "Sound": 0.049994380589732546,
+    "Character": 0.09749397807292534,
+    "Enjoyment": -0.0683248569240325
+  },
+  "public_test_viewers": {
+    "comparison_with_community": {
+      "Higher": 417,
+      "Tied": 599,
+      "Lower": 749
+    },
+    "held_out_titles_per_viewer": {
+      "2": 1342,
+      "3": 160,
+      "4": 83,
+      "5": 46,
+      "6": 34,
+      "7": 22,
+      "8": 15,
+      "9": 10,
+      "10": 11,
+      "11": 4,
+      "12": 6,
+      "13": 3,
+      "14": 3,
+      "15": 1,
+      "16": 7,
+      "17": 3,
+      "18": 1,
+      "19": 2,
+      "20": 1,
+      "21": 4,
+      "25": 1,
+      "28": 1,
+      "30": 1,
+      "34": 1,
+      "43": 1,
+      "72": 1,
+      "135": 1
+    },
+    "paired_differences": {
+      "MAL community score": {
+        "mean": -0.013748186112815032,
+        "low": -0.017188946961317734,
+        "high": -0.010523996531394741
+      },
+      "All titles tied": {
+        "mean": 0.023096293443581974,
+        "low": 0.020048048538264023,
+        "high": 0.02607486429724854
+      },
+      "Catalog metadata ridge": {
+        "mean": 0.01870112996068187,
+        "low": 0.015032126762087745,
+        "high": 0.022202382845259085
+      }
+    },
+    "bootstrap_resamples": 2000
+  }
+}

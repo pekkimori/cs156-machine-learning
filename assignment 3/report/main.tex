@@ -1,0 +1,432 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,graphicx,booktabs,tabularx}
+\usepackage[margin=0.77in]{geometry}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{xcolor,hyperref}
+\definecolor{inputblue}{HTML}{0065C2}
+\definecolor{learnedgreen}{HTML}{28762B}
+\definecolor{controlorange}{HTML}{C45100}
+\newcommand{\given}[1]{\textcolor{inputblue}{#1}}
+\newcommand{\learned}[1]{\textcolor{learnedgreen}{#1}}
+\newcommand{\control}[1]{\textcolor{controlorange}{#1}}
+\newenvironment{symbols}
+  {\par\begingroup\setlength{\parskip}{0pt}\renewcommand{\arraystretch}{1.32}
+   \tabularx{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.94in}>{\raggedright\arraybackslash}X@{}}}
+  {\endtabularx\par\endgroup}
+\hypersetup{colorlinks=true,linkcolor=inputblue,urlcolor=inputblue,citecolor=inputblue,
+  pdftitle={Personalized Anime Recommendations from Reviews}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\setlength{\emergencystretch}{2em}
+\input{result-values.tex}
+
+\begin{document}
+{\LARGE\bfseries Personalized Anime Recommendations from Reviews\par}
+
+Two people can agree that an anime is good and still care about different things. One might value its soundtrack, while the other might prefer similar settings or characters in a different title. I rank anime for an individual viewer using three signals: review scores, synopsis and review text, and ratings from similar reviewers.
+
+\section{Data and test setup}
+\label{sec:data}
+
+I used Marlesson's January 2020 MyAnimeList (MAL) snapshot~\cite{dataset}. I joined reviews by MAL title ID, normalized reviewer handles, and kept one review per reviewer and title after removing duplicate review IDs. That left \CatalogCount{} catalog titles and \ReviewCount{} matched reviews. Each review could contribute a valid 1--10 score for Overall, Story, Animation, Sound, Character, and Enjoyment. The standalone review score supplied a missing or invalid Overall when available.
+
+I randomly assigned 20\% of public reviewers with at least three rated titles to validation and another 20\% to test, using a fixed seed. The remaining accounts, including reviewers with shorter histories, supplied \TrainViewers{} peer histories. After excluding validation, test, and demo accounts, \TrainingReviews{} reviews could contribute scores and prose to the shared title features. Catalog synopses were available for every split.
+
+For each validation and test viewer, I used a viewer-specific seed to shuffle groups of rated titles. I hid whole groups, aiming for a quarter of the history rounded up, with a minimum target of two titles and at least one group left visible. I formed groups by normalizing title names and removing explicit season, part, and cour suffixes. This keeps, for example, an anime and its explicitly named second season on the same side of the split. I kept histories with at least two distinct hidden ratings. Each method ranks those hidden titles using the same visible history. The hidden ratings tell me how good the order was. My MAL watchlist supplied the demo.
+
+\section{Comparing ratings on each viewer's scale}
+
+A score of 8 can mean different things to different reviewers. Figure~\ref{fig:rating-scale} shows how the same rating can signal opposite preferences.
+
+\begin{center}
+\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=\linewidth]{figures/viewer-rating-scale.pdf}\par
+\caption{\textbf{What an 8 means depends on the viewer.} With these two example histories, an 8 sits 34 percentile points above the first viewer's average and 26 points below the second's. Zero marks each viewer's average percentile across their visible ratings.}
+\label{fig:rating-scale}
+\end{minipage}
+\end{center}
+
+\noindent
+\begin{minipage}{\linewidth}
+\given{Blue} marks inputs and indices, \learned{green} marks derived values, and \control{orange} marks scales and settings.
+
+\begin{symbols}
+\given{$u,t,j$} & $\given{u}$ identifies the viewer. $\given{t}$ is the title being scored, and $\given{j}$ iterates over that viewer's reference titles. Both title indices refer to MAL IDs. \\
+\given{$H_u, |H_u|$} & Reference set of visible rated titles for $\given{u}$ and its size in titles. Held-out ratings stay outside this set. \\
+\given{$r, r_{uj}$} & $\given{r}$ is the 1--10 rating being converted, visible or held out. $\given{r_{uj}}$ is the known 1--10 rating of reference title $\given{j}$. \\
+\given{$B_u(r), E_u(r)$} & Counts in $\given{H_u}$ with $\given{r_{uj}}<\given{r}$ and $\given{r_{uj}}=\given{r}$, respectively. Each equal rating counts as half a title in the percentile. \\
+$\control{\alpha}=5$ & Fixed prior weight, equivalent to five ratings in the denominator. The prior percentile $(\given{r}-0.5)/10$ maps ratings 1 and 10 to 0.05 and 0.95. \\
+\end{symbols}
+\end{minipage}
+
+\begin{equation}
+\learned{p_u}(\given{r})=\frac{\given{B_u(r)}+\tfrac12\given{E_u(r)}+\control{\alpha}(\given{r}-0.5)/10}{|\given{H_u}|+\control{\alpha}},
+\qquad
+\learned{a_{ut}}=\learned{p_u}(\given{r_{ut}})-\frac{1}{|\given{H_u}|}\sum_{\given{j}\in\given{H_u}}\learned{p_u}(\given{r_{uj}}).
+\label{eq:preference}
+\end{equation}
+
+The output $\learned{p_u}(\given{r})$ is a unitless percentile on the 0--1 scale. The centered preference $\learned{a_{ut}}$ is a signed difference in percentile units. With visible scores of 6, 8, and 9, $\learned{p_u}(8)=(1+0.5+5\cdot0.75)/8=0.65625$. Their mean percentile is about $0.6354$, so the 8 contributes $\learned{a_{ut}}\approx+0.021$ to the viewer fit.
+
+The halfway count puts tied ratings at the middle of their group. The five-rating prior pulls percentiles toward the fixed 1--10 mapping, especially when the visible history is short. Subtracting each viewer's mean percentile gives the models a common zero for that viewer's usual rating.
+
+\section{How the model describes each anime}
+
+\subsection{Putting review scores on the same scale}
+
+\begin{symbols}
+\given{$q, n_{tq}$} & $\given{q}=1,\ldots,6$ indexes Overall, Story, Animation, Sound, Character, and Enjoyment in that order. $\given{n_{tq}}$ counts eligible training reviews of title $\given{t}$ with a valid score for aspect $\given{q}$. \\
+\learned{$\bar r_{tq}$} & Arithmetic mean of those $\given{n_{tq}}$ scores, still on the 1--10 scale. It is missing when $\given{n_{tq}}=0$, even if other aspects of that title have scores. \\
+\control{$\mu_q, s_q$} & Mean and population standard deviation of $\learned{\bar r_{tq}}$ across titles with $\given{n_{tq}}>0$. Each observed title mean counts once, regardless of review count. A zero standard deviation uses a divisor of 1. \\
+\end{symbols}
+
+\begin{equation}
+\given{x_{tq}}=\frac{\learned{\bar r_{tq}}-\control{\mu_q}}{\control{s_q}}
+\quad\text{if } \given{n_{tq}}>0.
+\end{equation}
+
+Here $\given{x_{tq}}$ measures standard deviations above or below the catalog mean for aspect $\given{q}$. For example, an observed Story mean of 8.2, with a cross-title mean of 7.0 and standard deviation of 0.8, gives $\given{x_{t,\mathrm{Story}}}=1.5$. A missing aspect gets coordinate zero and keeps its count of zero. The ranking code uses the counts to identify which titles have any score evidence.
+
+\subsection{Turning plot summaries and reviews into numbers}
+
+I remove scraped headers, rating strings, HTML, and synopsis credits. Each title supplies two document slots to the vocabulary fit, one for its cleaned synopsis and one for its pooled training-review prose. An absent source leaves an empty slot. I lowercase words, strip accents, and remove common English words and site terms such as \textit{anime} and \textit{episode}. I keep up to 20{,}000 words of at least three letters. Each document is represented by word counts, so word order is lost at this step. I convert the counts to term frequency--inverse document frequency (TF-IDF) weights~\cite{salton}.
+
+\begin{symbols}
+\given{$d,w$} & $\given{d}$ is one document slot. $\given{w}$ is a token retained after cleaning, stop-word filtering, and the vocabulary cutoff. \\
+\given{$c_{dw}$} & Number of occurrences of $\given{w}$ in $\given{d}$. A repeat in the same document increases this count. \\
+\given{$D,D_w$} & $\given{D}$ counts all document slots, including empty ones. $\given{D_w}$ counts slots containing $\given{w}$ at least once. The vocabulary requires $\given{D_w}\geq 2$. \\
+\learned{$\tau_{dw}$} & TF-IDF weight before document normalization. Its two factors measure frequency within $\given{d}$ and rarity across the corpus. \\
+\end{symbols}
+
+\begin{equation}
+\learned{\tau_{dw}}=(1+\ln\given{c_{dw}})
+ \left(1+\ln\frac{1+\given{D}}{1+\given{D_w}}\right)
+\quad\text{if }\given{c_{dw}}>0.
+\end{equation}
+
+I set $\learned{\tau_{dw}}=0$ when $\given{c_{dw}}=0$. If a word occurs four times in one document, its frequency factor is $1+\ln 4\approx2.39$. A word found in every slot would have a rarity factor of 1. I divide each nonempty document vector by its Euclidean length (the square root of the sum of squared weights). That gives the synopsis and pooled reviews equal length before I add them. I normalize the sum again. One source can supply the full vector when the other is empty.
+
+\subsection{Compressing word weights with truncated SVD}
+\label{sec:svd}
+
+Put the normalized title vectors in a matrix $\given{A}$, with one row per anime and one column per word. Singular value decomposition (SVD) writes $\given{A}=\learned{U}\learned{\Sigma}\learned{V^\mathsf{T}}$. The columns of $\learned{V}$ are perpendicular unit directions in word space. The diagonal entries of $\learned{\Sigma}$, called singular values, rank those directions by how much of the matrix they capture. The columns of $\learned{U}$ describe the title side of each pattern.
+
+Truncated SVD keeps the $\control{k}$ directions with the largest singular values, collected in $\learned{V_k}$. The product $\given{A}\learned{V_k}$ gives each title one coordinate per retained direction. With exact SVD, multiplying those coordinates by $\learned{V_k^\mathsf{T}}$ gives the best reconstruction using $\control{k}$ directions, measured by the sum of squared differences from $\given{A}$. I use scikit-learn's randomized SVD, which uses random projections to approximate the leading directions~\cite{sklearnsvd}. Here $\control{k}=\TextDimensions$, so each viewer's ridge fit uses \TextDimensions{} text inputs in place of thousands of word weights.
+
+A direction can put weight on several words that tend to appear in the same titles. For example, a direction with weights $0.6$ on \textit{spaceship} and $0.8$ on \textit{orbit} would give a title with word coordinates $0.8$ and $0.6$ a projection of $0.6(0.8)+0.8(0.6)=0.96$. This is a dot product: multiply the matching entries and add. SVD learns the directions from the matrix, so each component can mix several kinds of vocabulary and can have positive and negative word weights.
+
+I normalize each nonzero projected row to unit length and call it $\learned{\boldsymbol{z}_t}$. In this run, \TextCount{} titles have a nonzero text vector. Peer matching uses $\learned{\boldsymbol{z}_t}$. For ridge regression, I subtract each component's mean across titles with text, so zero means the catalog average for that component. Titles without text get zero in all text columns and keep a separate availability flag.
+
+\section{Learning what each viewer likes}
+
+I fit a ridge regression for each viewer. It learns which features predict their ratings and penalizes large weights so a single feature is less likely to dominate~\cite{hoerl}.
+
+\begin{symbols}
+\given{$\boldsymbol{x}_t$} & Title feature row in \texttt{TitleFeatures.matrix}. Columns 1--6 are the standardized review means. Columns 7--38 are the centered text coordinates in SVD order. \\
+\given{$q, x_{tq}$} & Here $\given{q}=1,\ldots,38$ indexes the full row. $\given{x_{tq}}$ is title $\given{t}$'s value in that column. For $\given{q}\geq7$, column $\given{q}$ is centered SVD component $\given{q}-6$. \\
+\learned{$\beta_{uq}, b_u$} & $\learned{\beta_{uq}}$ is viewer $\given{u}$'s fitted change in predicted centered preference for a one-unit increase in column $\given{q}$, holding other features fixed. $\learned{b_u}$ is the fitted prediction at $\given{\boldsymbol{x}_t}=\boldsymbol{0}$. \\
+\learned{$\widehat a_{ut}$} & Model prediction of $\learned{a_{ut}}$, in centered percentile units. The hatted value is computed from the title features and the viewer's coefficients. \\
+\end{symbols}
+
+\begin{equation}
+\learned{\widehat a_{ut}}=\learned{b_u}+\sum_{\given{q}=1}^{38}\given{x_{tq}}\learned{\beta_{uq}}.
+\end{equation}
+
+For a Story coordinate of $1.5$ and a Story coefficient of $0.06$ percentile units per standard deviation, Story adds $1.5\cdot0.06=0.09$ percentile units to $\learned{\widehat a_{ut}}$.
+
+\subsection{How past ratings shape the model}
+\label{sec:ridge}
+
+\begin{symbols}
+\given{$U_u, m_u$} & $\given{U_u}$ is the subset of $\given{H_u}$ with at least one observed score aspect or a usable text vector. $\given{m_u}=|\given{U_u}|$ is the number of rows in this viewer's fit. \\
+\learned{$a_{ut}$} & Target preference for each $\given{t}\in\given{U_u}$, computed against all of $\given{H_u}$ by Equation~\ref{eq:preference}. This keeps the reference rating scale fixed when only some titles have features. \\
+\control{$\lambda$} & Coefficient on the sum of squared feature weights inside the objective. Validation selected $\control{\lambda}=\Penalty$. \\
+\learned{$L_u$} & Scalar objective minimized for viewer $\given{u}$. The same divisor $2\given{m_u}$ applies to both the squared errors and the coefficient penalty. \\
+\end{symbols}
+
+\begin{equation}
+\learned{L_u}=\frac{1}{2\given{m_u}}\left[
+\underbrace{\sum_{\given{t}\in\given{U_u}}(\learned{\widehat a_{ut}}-\learned{a_{ut}})^2}_{\text{squared errors on usable visible titles}}
++\underbrace{\control{\lambda}\sum_{\given{q}=1}^{38}\learned{\beta_{uq}}^2}_{\text{penalty on feature coefficients}}
+\right].
+\end{equation}
+
+The intercept stays outside the penalty. I center the feature columns and targets over $\given{U_u}$, fit the coefficients on those centered rows, then recover the intercept as the mean target minus the dot product of the mean feature row and the fitted coefficients.
+
+I start the coefficients at zero and minimize the loss with limited-memory Broyden--Fletcher--Goldfarb--Shanno with bounds (L-BFGS-B), using no explicit bounds~\cite{scipylbfgs}. At each step I give the solver the loss and its gradient, which gives the slope with respect to each coefficient. The solver uses recent changes in the gradient to estimate how the loss curves and searches along that direction for a step that lowers the loss. It keeps a short history of updates in place of a full matrix of second derivatives. The same solver fits the blend parameters in Section~\ref{sec:blend-fit}.
+
+The code fits only when $\given{m_u}\geq\MinHistory$ and the usable ratings include at least two distinct values. Without a fit, both the review-score and text signals are marked unavailable for that viewer.
+
+The final ranking uses the score and text sums separately. Both sums omit the intercept, which has the same value for every title for this viewer.
+
+\section{Using ratings from similar reviewers}
+
+\subsection{Finding reviewers with similar tastes}
+
+The target viewer is $\given{u}$. The index $\given{v}$ identifies a reviewer in the training pool. A peer can match through text, ratings on shared titles, or both. Using ratings from similar users is a form of collaborative filtering~\cite{herlocker}.
+
+\begin{symbols}
+\given{$T_u, T_v, n_v$} & $\given{T_u}$ contains the target viewer's visible ratings with usable text. $\given{T_v}$ contains the training peer's ratings with usable text. The count $\given{n_v}=|\given{T_v}|$ measures text support for the peer. \\
+\learned{$\boldsymbol{g}_u,\boldsymbol{g}_v$} & Text taste profiles. For each viewer, recompute $\learned{a_{ut}}$ with their text-only set as the reference, multiply each unit title vector $\learned{\boldsymbol{z}_t}$ by that signed preference, then normalize the sum. A profile needs at least two text-backed ratings and a weighted-sum norm above $10^{-8}$. \\
+\learned{$c_{uv}$} & Text-match weight. Take the dot product of the two unit profiles, clip it to $[0,1]$, and multiply it by $\given{n_v}/(\given{n_v}+5)$. Keep at most the 100 highest positive weights for $\given{u}$. \\
+\given{$J_{uv}, n_{uv}$} & Titles both $\given{u}$ and $\given{v}$ rated, and the count $\given{n_{uv}}=|\given{J_{uv}}|$. Only $\given{u}$'s visible ratings can enter $\given{J_{uv}}$. \\
+\learned{$\rho_{uv}$} & Pearson correlation on $\given{J_{uv}}$. The two inputs are the target's and peer's centered preferences, computed first on $\given{H_u}$ and the peer's full training history, respectively, then restricted to the shared titles. Constant shared-title values give no rating match. \\
+\learned{$o_{uv}$}, \control{$s$} & Shared-title weight $\learned{o_{uv}}=\learned{\rho_{uv}}\given{n_{uv}}/(\given{n_{uv}}+\control{s})$ when $\learned{\rho_{uv}}>0$ and $\given{n_{uv}}\geq\MinOverlap$. Otherwise it is zero. Validation selected shrinkage $\control{s}=\OverlapShrink$. \\
+\end{symbols}
+
+Cosine similarity measures how closely two vectors point in the same direction. For unit vectors it is their dot product. A cosine of $1$ means the profiles point the same way, $0$ means they are perpendicular, and $-1$ means they point in opposite directions. Above-usual ratings pull a taste profile toward a title's text vector. Below-usual ratings pull it away. I keep positive matches. With five text-backed ratings, a peer's match weight is half their cosine similarity.
+
+Pearson correlation measures whether the two reviewers' preferences rise and fall together on their shared titles. I subtract each reviewer's mean over those titles and divide the dot product of the resulting vectors by the product of their lengths. Pearson can be $1$ when both viewers agree on the pattern of preferences even if one uses a wider range of scores. The overlap multiplier lowers the weight of correlations based on a few titles. With $\control{s}=\OverlapShrink$, perfect agreement on two shared titles gets weight $2/7$, while perfect agreement on ten gets $10/15$.
+
+\subsection{Predicting a score from matching reviewers}
+
+\begin{symbols}
+\learned{$h_{uv}$} & Combined weight $\learned{o_{uv}}+0.5\learned{c_{uv}}$, with a missing match route contributing zero. The factor 0.5 is fixed in the peer code. \\
+\given{$V_{ut}$} & Training peers with positive $\learned{h_{uv}}$ who have an observed rating for candidate $\given{t}$. This set can change from title to title for the same target viewer. \\
+\learned{$a_{vt}$} & Peer $\given{v}$'s centered preference for $\given{t}$ on their full training rating history. This observed value, in percentile units, is multiplied by $\learned{h_{uv}}$ in the numerator. \\
+\control{$\gamma$} & Positive weight added to the denominator at preference zero. Its units match $\learned{h_{uv}}$. Validation selected $\control{\gamma}=\EvidencePrior$. \\
+\end{symbols}
+
+\begin{equation}
+\learned{P_{ut}}=
+\frac{\sum_{\given{v}\in\given{V_{ut}}}\learned{h_{uv}}\learned{a_{vt}}}
+     {\control{\gamma}+\sum_{\given{v}\in\given{V_{ut}}}\learned{h_{uv}}}.
+\end{equation}
+
+The denominator pulls the weighted average toward zero when the total match weight is small. With one matching peer of weight $0.5$ and preference $+0.2$, the raw peer signal is $\learned{P_{ut}}=0.5(0.2)/(0.5+0.5)=+0.10$ percentile units. If $\given{V_{ut}}$ is empty, the value is zero and the evidence flag is false. A zero from peers whose preferences cancel has a true evidence flag.
+
+\section{Combining the three scores}
+
+\begin{symbols}
+\given{$k$}, \learned{$f_{utk}$} & $\given{k}$ indexes the three raw values for viewer $\given{u}$ and candidate $\given{t}$. $\learned{f_{ut1}}$ is the fitted sum over score columns 1--6, $\learned{f_{ut2}}$ the fitted sum over text columns 7--38, and $\learned{f_{ut3}}=\learned{P_{ut}}$. \\
+\control{$\sigma_k$} & Population standard deviation of the available $\learned{f_{utk}}$ values pooled across held-out validation viewer--title pairs. Each supported pair counts once. The code uses scale zero for no values or a deviation at most $10^{-12}$. \\
+\learned{$\phi_{utk}$} & Bounded score $\tanh(\learned{f_{utk}}/\control{\sigma_k})$ for a supported pair and positive scale. Otherwise $\learned{\phi_{utk}}=0$. Values near $+1$ or $-1$ have nearly saturated. \\
+\learned{$w_k$}, \learned{$\widetilde w_{uk}$} & $\learned{w_k}$ is the fitted validation share for signal $\given{k}$. $\learned{\widetilde w_{uk}}$ is the share applied to this viewer's candidate list. If an enabled signal has no support anywhere on that list or its scale is zero, its share drops to zero and the remaining shares are divided by their sum. A list with no active signals gets zero scores. \\
+\end{symbols}
+
+\begin{equation}
+\learned{S_{ut}}=\sum_{\given{k}=1}^{3}\learned{\widetilde w_{uk}}\learned{\phi_{utk}}.
+\end{equation}
+
+$\learned{S_{ut}}$ is the unitless sort score. Higher scores rank earlier. Dividing by each signal's validation spread puts a typical change on a comparable scale. The hyperbolic tangent $\tanh$ is nearly linear near zero and approaches $-1$ and $1$ for very negative and positive inputs. This keeps any one signal's contribution within its applied share, even for an unusually large raw score. \ifnum\HasPeerScale=1
+For the $+0.10$ peer prediction above, the fitted peer scale is \PeerScale{}, so the scaled value is about \PeerScaledExample{} and its bounded value is \PeerBoundedExample{}. With the fitted peer share \PeerShare{} and all three signals active, the peer contribution is about $+\PeerContributionExample$. If the same title also gets a raw review-score signal of $+0.09$, that adds about $0.358\tanh(0.09/0.1001)\approx0.26$. If the title itself has no text, its text contribution is zero and its total sort score is about $0.52$.
+\else
+The peer signal has no variation among supported validation values in this run. Its scale is zero, so it is inactive when ranking.
+\fi
+
+\subsection{Choosing how much each score counts}
+\label{sec:blend-fit}
+
+I first try every combination in two validation grids. The ridge grid varies the penalty ($0.1$, $1$, $10$) and minimum usable history ($2$, $5$, $12$ titles). I choose the pair with the highest mean NDCG@10 for the full ridge prediction. The peer grid varies minimum shared titles ($2$, $3$, $6$), overlap shrinkage ($5$, $20$), and the denominator prior ($0.5$, $2$). I select that combination using the peer prediction alone. Then I calculate signal scales on validation and fit the blend shares there.
+
+The blend uses pairwise logistic loss~\cite{burges}. For each viewer, I compare every pair of validation titles with different hidden ratings. The loss gets smaller as the model gives the higher-rated title a bigger lead. Softmax exponentiates three free parameters (called logits here) and divides by the sum, giving positive shares that add to one.
+
+\begin{symbols}
+\learned{$\theta_k$} & Unconstrained parameter for signal $\given{k}$. The vector $\learned{\boldsymbol{\theta}}$ holds all three parameters. Softmax produces $\learned{w_k}=\exp(\learned{\theta_k})/\sum_{\given{\ell}=1}^{3}\exp(\learned{\theta_\ell})$, where $\given{\ell}$ sums over the same three signal indices. \\
+\given{$\mathcal P_u,Q_u$} & $\given{\mathcal P_u}$ contains ordered pairs $(\given{i},\given{j})$ of held-out validation title IDs for viewer $\given{u}$ where $\given{i}$ has strictly greater relevance than $\given{j}$. Its size is $\given{Q_u}=|\given{\mathcal P_u}|$. \\
+\learned{$\Delta_{uij}$} & Validation margin $\sum_{\given{k}=1}^3 \learned{w_k}(\learned{\phi_{uik}}-\learned{\phi_{ujk}})$. A positive value places the higher-relevance title ahead. The optimizer uses the unredistributed $\learned{w_k}$ shares. \\
+\given{$\mathcal V$}, \control{$\eta$} & $\given{\mathcal V}$ is the set of eligible validation viewers. Each viewer contributes total weight $1/|\given{\mathcal V}|$, so each pair for $\given{u}$ receives weight $1/(|\given{\mathcal V}|\given{Q_u})$. The fixed penalty coefficient on squared logits is $\control{\eta}=0.02$. \\
+\end{symbols}
+
+\begin{equation}
+\min_{\learned{\boldsymbol{\theta}}}\;
+\frac{1}{|\given{\mathcal V}|}\sum_{\given{u}\in\given{\mathcal V}}\frac{1}{\given{Q_u}}
+\sum_{(\given{i},\given{j})\in\given{\mathcal P_u}}\ln\!\left(1+\exp(-\learned{\Delta_{uij}})\right)
++\frac{\control{\eta}}{2}\sum_{\given{k}=1}^{3}\learned{\theta_k}^2 .
+\end{equation}
+
+A pair with equal predicted scores contributes $\ln 2\approx0.693$ before averaging. The squared penalty pulls the logits toward zero, where softmax gives equal shares. I start at that equal blend and fit the logits with L-BFGS-B. For the public test I fix the selected settings, scales, and shares. Each test viewer still gets their own ridge coefficients and peer matches from their visible ratings. Figure~\ref{fig:signals} shows the learned weights alongside how often each score had evidence on the test set.
+
+\begin{center}
+\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=\linewidth]{figures/signal-coverage-and-weights.pdf}\par
+\caption{\textbf{Evidence coverage and blend weights.} On the public test, \NoCoverage{} of held-out viewer--title pairs had no evidence from an enabled signal. The fitted weights come from validation and apply before adjustment for the signals a viewer can use.}
+\label{fig:signals}
+\end{minipage}
+\end{center}
+
+\section{Test results and watchlist recommendations}
+
+I evaluated \TestTitles{} held-out ratings from \TestViewers{} reviewers using normalized discounted cumulative gain at 10 (NDCG@10). This metric gives more credit for placing higher-rated titles near the top of the list~\cite{jarvelin}.
+
+\begin{symbols}
+\given{$M_u,j,t_j$} & $\given{M_u}$ counts the held-out titles for $\given{u}$. $\given{j}$ is a one-based rank position in the predicted order, and $\given{t_j}$ is the title at that position. \\
+\learned{$g_{uj}$} & Relevance $\learned{p_u}(\given{r_{u,t_j}})$. Use the hidden 1--10 rating of $\given{t_j}$ as the input and the visible ratings $\given{H_u}$ as the reference. This percentile stays on the 0--1 scale. \\
+\control{$d_j$} & Rank discount $1/\log_2(\given{j}+1)$ for $\given{j}\leq10$, zero afterward. Rank 1 gets weight 1 and rank 2 gets about 0.631. \\
+\learned{$\mathrm{IDCG@10}_u$} & Ideal DCG. Sort the same $\given{M_u}$ gains in descending order and apply the same discounts. The denominator is specific to this viewer's held-out set. \\
+\end{symbols}
+
+\begin{equation}
+\learned{\mathrm{DCG@10}_u}=\sum_{\given{j}=1}^{\min(10,\given{M_u})}\learned{g_{uj}}\control{d_j},
+\qquad
+\learned{\mathrm{NDCG@10}_u}=\frac{\learned{\mathrm{DCG@10}_u}}{\learned{\mathrm{IDCG@10}_u}}.
+\end{equation}
+
+\begin{samepage}
+For ties, each tied position receives the group's average relevance~\cite{mcsherry}. With tied gains of $0.8$ and $0.4$ at ranks 1 and 2, DCG is $0.6(1+0.631)\approx0.979$. Ideal DCG is $0.8+0.4(0.631)\approx1.052$, giving NDCG of about $0.930$. The reported mean gives each viewer equal weight.
+\par\end{samepage}
+
+\subsection{Baseline rankings}
+
+The MAL community score baseline ranks titles by their published catalog score, with missing scores tied at the bottom. The all-tied baseline gives every title the same score. Because NDCG averages the gains across tied positions, that baseline gives the expected NDCG of a uniformly random order.
+
+The catalog metadata baseline fits a ridge model for each viewer with genre indicators, the first airing year, and $\ln(1+\text{episode count})$. Each genre gets a binary column. A comedy and romance title gets a 1 in both columns. The log compresses differences between very long series. For each numeric column I fill missing values with its catalog median, then standardize the column to express values in standard deviation units. The fit uses the same visible ratings and relative preference targets as the personalized ranker. I select its penalty and minimum history on validation. Titles without metadata share the bottom rank. If a viewer has too few usable ratings or those ratings are all equal, the baseline ties all their candidates.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
+\toprule
+Ranking & Validation NDCG@10 & Public test NDCG@10 \\
+\midrule
+\MetricRows
+\bottomrule
+\end{tabularx}
+
+\medskip
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Signal & Validation $\control{\sigma_k}$ & Fitted $\learned{w_k}$ & Public test coverage \\
+\midrule
+\SignalRows
+\bottomrule
+\end{tabularx}
+\end{center}
+
+MAL's published score had the highest mean NDCG@10 and may include ratings from test reviewers. Exactly two titles were held out for \TestTwoTitles{} of test viewers, so the benchmark mainly measures how well each method orders short lists of titles that viewers had already rated. Figure~\ref{fig:test-viewers} shows how the personalized ranker compares with all three baselines and how often it scored higher, tied, or scored lower than MAL's published score.
+
+\ifnum\HasPairedIntervals=1
+For a paired bootstrap interval, I first subtract the two methods' NDCG scores within each test viewer. I draw a new sample of the same size from those viewer-level differences, with replacement, and average it. A viewer may occur more than once in a sample. I repeat this \TestBootstrapResamples{} times and use the 2.5th and 97.5th percentiles of the resulting means as the endpoints of the 95\% interval.
+\fi
+
+\begin{center}
+\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=\linewidth]{figures/public-test-viewers.pdf}\par
+\caption{\textbf{Ranking results for \TestViewers{} public-test viewers.} Positive gaps favor the personalized ranker. \ifnum\HasPairedIntervals=1 The bars span 95\% percentile intervals from \TestBootstrapResamples{} resamples of viewers with the fitted rankings held fixed. \fi Each viewer's comparison uses the same hidden titles for both methods.}
+\label{fig:test-viewers}
+\end{minipage}
+\end{center}
+
+\subsection{What text adds to the personalized ranker}
+
+An ablation measures what changes when a model component or data source is removed. To measure the effect of text-based peer matches, I compare the full ranker with a variant that matches peers through shared ratings alone. I hold the review-score fit, direct text fit, peer settings, signal scales, and blend weights fixed. The usual weight redistribution still applies when a candidate list has no evidence from an enabled signal.
+
+To measure the effect of review prose, I compare the full ranker with a variant whose text features and taste profiles use only synopses. Both versions use the same validation procedure to select settings and fit their blend weights. The comparison captures the effect of review prose through both the direct text fit and peer matching.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+Addition & Variant NDCG@10 & Mean change & 95\% interval & Signal coverage \\
+\midrule
+\AblationRows
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The variant column gives the public test score before each addition. The mean change is the full ranker's score minus the variant's score, paired by viewer and bootstrapped as in Figure~\ref{fig:test-viewers}. Coverage shows the share of held-out viewer--title pairs with peer evidence in the first row and text evidence in the second row, before and after the addition.
+
+Both additions improved mean NDCG@10 on this split, with paired intervals above zero. Text-based matching increased peer coverage from 40.0\% to 59.2\%. The review-prose variant changed text coverage by less than one percentage point, so its ranking gain came with almost the same share of supported titles.
+
+\ifnum\HasEncoderComparison=1
+\subsection{Controlled synopsis encoder comparison}
+
+I compare two ways of turning the first 64 words of a cleaned synopsis into features. The TF-IDF/SVD encoder weights individual words and projects the title vectors as in Section~\ref{sec:svd}, using only the synopsis documents. The MiniLM encoder (\texttt{all-MiniLM-L6-v2}) is a pretrained neural network for measuring text similarity~\cite{minilm}. I keep its downloaded weights fixed throughout the experiment.
+
+MiniLM breaks text into tokens, which can be words or pieces of words. Its six transformer layers use self-attention to combine information from different token positions. For example, the representation of \textit{pilot} can depend on whether the synopsis mentions a spacecraft or a television series. The encoder averages the contextual token vectors to produce one 384-number embedding for the passage and normalizes it to unit length. It was trained to put related passages close together in this space, so passages can be close even when their wording differs.
+
+I evaluate both encoders on the \MatchedSynopses{} titles with usable TF-IDF/SVD vectors. I reduce the 384 MiniLM coordinates to \EncoderDimensions{} with a separate truncated SVD. For each encoder I normalize the projected rows and center their components across the matched titles. The comparison trains a ridge model on each encoder's features alone, using the same feature count, validation grid, and held-out titles.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
+\toprule
+Synopsis encoder & Validation NDCG@10 & Public test NDCG@10 \\
+\midrule
+\EncoderRows
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The mean public test change for MiniLM relative to TF-IDF/SVD was \EncoderGap{} NDCG@10 (paired 95\% interval [\EncoderLow{}, \EncoderHigh{}]). \ifnum\EncoderIntervalIncludesZero=1 The interval includes zero.\fi
+\fi
+
+\subsection{Watchlist recommendations}
+
+For the demo, \DemoRatings{} ratings from my \DemoSource{} matched the catalog. I score unstarted catalog titles with evidence for at least one enabled signal. Titles I had started, rated, reviewed, or marked as favorites are excluded. I sort by $\learned{S_{ut}}$ and use ascending MAL ID to break ties. The model ranked \textit{\DemoTop{}} first among my eligible titles.
+
+The notebook accepts three optional inputs. A theme goes through the same TF-IDF vocabulary and SVD directions as the title text. When it produces a usable vector, I replace the learned text score with cosine similarity to that theme, standardized across titles with text. I also add the theme vector to the viewer's peer-matching profile, weighting the history profile by $\given{n}/(\given{n}+5)$ for $\given{n}$ text-backed ratings before normalizing the sum.
+
+Stated aspect priorities replace the learned review-score signal with a weighted average of the available raw review means. I standardize those averages across the catalog, then discount each title's score by the fraction of requested weight it covers. If Story and Sound have requested weights of 3 and 1 and only Story is available, the average uses Story and the standardized score is multiplied by $3/4$. Custom blend weights replace the learned signal shares. I normalize them to sum to one and apply the same list-wide availability rule.
+
+\noindent
+\begin{minipage}[t]{0.41\linewidth}
+\raggedright
+\vspace{0pt}
+Each recommendation shows its three weighted contributions. Its short explanation follows the largest positive contribution, or uses a general ranking explanation when all three are zero or negative. The notebook also shows the three text components with the largest fitted coefficients by absolute value, with example words from each end of the component.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.56\linewidth}
+\vspace{0pt}
+\captionsetup{type=figure}
+\includegraphics[width=\linewidth]{figures/demo-coefficients.pdf}
+\caption{\textbf{Review-score effects for the demo viewer.} Each bar shows how predicted relative preference changes when one review feature increases by one standard deviation and the other inputs are held fixed.}
+\end{minipage}
+
+\pdfbookmark[1]{References}{references}
+\begin{thebibliography}{10}
+\setlength{\itemsep}{2pt}
+\setlength{\parsep}{0pt}
+
+\bibitem{dataset}
+Marlesson. \href{https://www.kaggle.com/datasets/marlesson/myanimelist-dataset-animes-profiles-reviews}{\textit{Anime Dataset with Reviews -- MyAnimeList}}. Kaggle, 2020.
+
+\bibitem{salton}
+G. Salton and C. Buckley. \href{https://www.sciencedirect.com/science/article/pii/0306457388900210}{Term-weighting approaches in automatic text retrieval}. \textit{Information Processing \& Management}, 24(5), 513--523, 1988.
+
+\bibitem{hoerl}
+A. E. Hoerl and R. W. Kennard. \href{https://homepages.math.uic.edu/~lreyzin/papers/ridge.pdf}{Ridge regression: Biased estimation for nonorthogonal problems}. \textit{Technometrics}, 12(1), 55--67, 1970.
+
+\bibitem{herlocker}
+J. Herlocker, J. A. Konstan, and J. Riedl. \href{https://link.springer.com/article/10.1023/A:1020443909834}{An empirical analysis of design choices in neighborhood-based collaborative filtering algorithms}. \textit{Information Retrieval}, 5, 287--310, 2002.
+
+\bibitem{burges}
+C. Burges et al. \href{https://icml.cc/Conferences/2005/proceedings/papers/012_LearningToRank_BurgesEtAl.pdf}{Learning to rank using gradient descent}. \textit{Proceedings of the 22nd International Conference on Machine Learning}, 89--96, 2005.
+
+\bibitem{jarvelin}
+K. J\"arvelin and J. Kek\"al\"ainen. \href{https://researchportal.tuni.fi/en/publications/cumulated-gain-based-evaluation-of-ir-techniques/}{Cumulated gain-based evaluation of IR techniques}. \textit{ACM Transactions on Information Systems}, 20(4), 422--446, 2002.
+
+\bibitem{mcsherry}
+F. McSherry and M. Najork. \href{https://www.microsoft.com/en-us/research/publication/computing-information-retrieval-performance-measures-efficiently-in-the-presence-of-tied-scores/}{Computing information retrieval performance measures efficiently in the presence of tied scores}. \textit{European Conference on Information Retrieval}, 414--421, 2008.
+
+\bibitem{sklearnsvd}
+scikit-learn. \href{https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.TruncatedSVD.html}{TruncatedSVD documentation}.
+
+\bibitem{scipylbfgs}
+SciPy. \href{https://docs.scipy.org/doc/scipy/reference/optimize.minimize-lbfgsb.html}{L-BFGS-B documentation}.
+
+\bibitem{minilm}
+Sentence Transformers. \href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}{\texttt{all-MiniLM-L6-v2} model card}.
+
+\end{thebibliography}
+
+\pdfbookmark[1]{Appendix}{project-resources}
+\section*{Appendix}
+
+\href{https://github.com/pekkimori/cs156-machine-learning}{Project repository on GitHub}
+
+Open \texttt{anime-recommender.ipynb} and follow the setup in \texttt{README.md}. The notebook uses the \href{https://www.kaggle.com/datasets/marlesson/myanimelist-dataset-animes-profiles-reviews}{Kaggle data snapshot}, collected with the \href{https://github.com/marlesson/scrapy_myanimelist}{MyAnimeList crawler}. For the demo, enter a public MAL username or import a watchlist file. The \href{https://jikan.lucashdo.com/docs}{Jikan Edge documentation} describes the API used to fetch public lists.
+
+The scikit-learn documentation has explanations and examples for
+\href{https://scikit-learn.org/stable/modules/feature_extraction.html#tfidf-term-weighting}{TF-IDF},
+\href{https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.TruncatedSVD.html}{truncated SVD},
+\href{https://scikit-learn.org/stable/modules/linear_model.html#ridge-regression-and-classification}{ridge regression}, and
+\href{https://scikit-learn.org/stable/modules/generated/sklearn.metrics.ndcg_score.html}{NDCG}.
+
+\end{document}

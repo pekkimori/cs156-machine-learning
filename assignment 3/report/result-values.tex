@@ -1,0 +1,54 @@
+% Generated from results.json by make_figures.py.
+\newcommand{\CatalogCount}{16,216}
+\newcommand{\ReviewCount}{130,519}
+\newcommand{\TrainingReviews}{96,673}
+\newcommand{\TrainViewers}{43,550}
+\newcommand{\TextCount}{15,462}
+\newcommand{\TextDimensions}{32}
+\newcommand{\Penalty}{10}
+\newcommand{\MinHistory}{2}
+\newcommand{\MinOverlap}{2}
+\newcommand{\OverlapShrink}{5}
+\newcommand{\EvidencePrior}{0.5}
+\newcommand{\TestViewers}{1,765}
+\newcommand{\TestTitles}{5,306}
+\newcommand{\TestTwoTitles}{76.0\%}
+\newcommand{\TestBootstrapResamples}{2,000}
+\newcommand{\HasPairedIntervals}{1}
+\newcommand{\HasPeerScale}{1}
+\newcommand{\PeerScale}{0.1240}
+\newcommand{\PeerShare}{0.3908}
+\newcommand{\PeerScaledExample}{0.807}
+\newcommand{\PeerBoundedExample}{0.668}
+\newcommand{\PeerContributionExample}{0.261}
+\newcommand{\AnyCoverage}{75.7\%}
+\newcommand{\NoCoverage}{24.3\%}
+\newcommand{\DemoRatings}{237}
+\newcommand{\DemoSource}{Jikan Edge anime list}
+\newcommand{\DemoTop}{Kenpuu Denki Berserk}
+\newcommand{\HasEncoderComparison}{1}
+\newcommand{\MatchedSynopses}{15,347}
+\newcommand{\EncoderDimensions}{32}
+\newcommand{\EncoderGap}{+0.00120}
+\newcommand{\EncoderLow}{-0.00199}
+\newcommand{\EncoderHigh}{+0.00419}
+\newcommand{\EncoderIntervalIncludesZero}{1}
+\newcommand{\MetricRows}{
+  Personalized ranker & 0.9464 & 0.9493 \\
+  MAL community score & 0.9595 & 0.9630 \\
+  All titles tied & 0.9277 & 0.9262 \\
+  Catalog metadata ridge & 0.9352 & 0.9306 \\
+}
+\newcommand{\SignalRows}{
+  Review scores & 0.1001 & 35.8\% & 73.9\% \\
+  Text features & 0.0093 & 25.1\% & 75.7\% \\
+  Similar reviewers & 0.1240 & 39.1\% & 59.2\% \\
+}
+\newcommand{\EncoderRows}{
+  Synopsis TF-IDF/SVD ridge & 0.9291 & 0.9272 \\
+  Synopsis MiniLM ridge & 0.9331 & 0.9284 \\
+}
+\newcommand{\AblationRows}{
+  Add text-based peer matches & 0.9443 & +0.00496 & [+0.00277, +0.00714] & 40.0\% $\to$ 59.2\% \\
+  Add review prose & 0.9447 & +0.00461 & [+0.00222, +0.00714] & 75.5\% $\to$ 75.7\% \\
+}

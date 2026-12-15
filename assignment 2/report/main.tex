@@ -29,18 +29,19 @@ Two people can agree that an anime is good and still care about different things
 
 I kept MyAnimeList's (MAL) public community score out of the personalized model and used it as a benchmark. This tests whether the model can rank from viewer preferences and review evidence alone. It reached \OnlyPublic{} mean NDCG@10 on the public test, compared with \CommunityPublic{} for the community score. Text-based peer matching gave the best public result when combined with the community score, although its paired improvement was small and uncertain.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=\linewidth]{figures/pipeline.pdf}
-\caption{Three review-based signals feed the personalized ranker. The published community score enters the evaluation as a separate benchmark. The experiment also compares hybrids that include it.}
-\label{fig:pipeline}
-\end{figure}
-
 \section{Data and preprocessing}
 
 I used Marlesson's January 2020 MAL snapshot, downloaded as a ZIP from Kaggle \cite{dataset,crawler}. The three CSV files contain anime metadata, profiles, and reviews. I joined anime and reviews by numeric MAL title ID and matched handles after case and whitespace normalization. The raw files had 19,311 anime rows, 81,727 profile rows, and 192,112 review rows. I kept 16,216 unique catalog titles and 130,519 matched reviews covering 8,113 titles. Repeated review IDs accounted for 61,593 removed rows. Each reviewer--title pair could contribute one review. Duplicate profile records were merged by taking the union of favorites.
 
 For each retained review, I parsed \textit{Overall, Story, Animation, Sound, Character,} and \textit{Enjoyment}. Each valid 1--10 subscore was kept independently. The standalone review score supplied Overall when that field was invalid or missing. I removed scraped score headers, explicit rating strings, HTML markup, footers, and synopsis credits before building the text features. The final vocabulary covered 15,462 titles. Of those, 7,325 had both text sources, 7,985 had only a synopsis with usable terms, and 152 had only review prose. The separate recommendation demo used my public MAL list retrieved through Jikan Edge \cite{jikan}. Of 357 entries, 306 had ratings and 237 matched the catalog. List status and progress also let the ranker exclude started titles.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/pipeline.pdf}
+\caption{Experiment design and all 12 evaluated models. Panel A separates data preparation, validation-based model selection, and the public test. Visible test ratings personalize each viewer's fit, and hidden test ratings provide the relevance labels. Panel B shows the reference baselines, the matched ridge feature comparison, and the progression of review-based hybrids. The personalized-only model is fitted separately.}
+\label{fig:pipeline}
+\end{figure}
+\FloatBarrier
 
 \section{Relation to Assignment 1}
 

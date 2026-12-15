@@ -3,21 +3,22 @@
 Anime reviews contribute reviewer histories, six separate measures of title quality, and prose for discovering shared text features. The notebook compares these signals on held-out reviewers and recommends anime for a viewer using a MAL list, stated preferences, or both.
 
 ```mermaid
-flowchart LR
-    R[Reviewer Overall ratings] --> U[Viewer taste profiles]
-    R --> P[Overlap-based peers]
-    R --> F[Personal ridge fit]
-    S[Six review scores] --> F
-    T[Review prose and synopses] --> X[Learned text features]
-    X --> U
-    X --> F
-    I[Stated themes] --> U
-    I --> B
-    W[Stated score weights] --> B[Personalized ranking]
-    U --> P
-    P --> B
-    F --> B
-    B --> O[Recommendations]
+flowchart TB
+    snapshot["MAL anime, profiles, and reviews"] --> cleaned["Join records and clean scores and text"]
+    cleaned --> split["Split by reviewer account"]
+    split --> train["Training: build shared features and peer pool"]
+    split --> validation["Validation: select settings and blend weights"]
+    split --> publicTest["Public test: hold out title groups"]
+    train --> validation
+    train --> fixed["Fixed model settings and shared features"]
+    validation --> fixed
+    publicTest --> visible["Visible ratings"]
+    publicTest --> hidden["Hidden ratings"]
+    fixed --> ranking["Rank held-out titles with score, text, and peer fit"]
+    visible --> ranking
+    ranking --> metric["Measure NDCG@10"]
+    hidden -.-> metric
+    community["Community-score benchmark ranking"] -.-> metric
 ```
 
 ## Reused from Assignment 1
