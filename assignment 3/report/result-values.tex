@@ -27,12 +27,18 @@
 \newcommand{\DemoSource}{Jikan Edge anime list}
 \newcommand{\DemoTop}{Kenpuu Denki Berserk}
 \newcommand{\HasEncoderComparison}{1}
-\newcommand{\MatchedSynopses}{15,347}
-\newcommand{\EncoderDimensions}{32}
-\newcommand{\EncoderGap}{+0.00120}
-\newcommand{\EncoderLow}{-0.00199}
-\newcommand{\EncoderHigh}{+0.00419}
-\newcommand{\EncoderIntervalIncludesZero}{1}
+\newcommand{\FullTextEncoderComparison}{1}
+\newcommand{\HasLDAEncoder}{1}
+\newcommand{\MatchedSynopses}{15,453}
+\newcommand{\EncoderDimensions}{16}
+\newcommand{\HasTasteAnalysis}{1}
+\newcommand{\TasteRatedTitles}{213}
+\newcommand{\TasteMatchedTitles}{213}
+\newcommand{\HasTasteErrors}{1}
+\newcommand{\TastePositiveWords}{world, king, magical, magic, demon, princess, kingdom}
+\newcommand{\TastePositiveShift}{+0.23}
+\newcommand{\TasteNegativeWords}{time, way, people, main, make, love, end}
+\newcommand{\TasteNegativeShift}{-0.25}
 \newcommand{\MetricRows}{
   Personalized ranker & 0.9464 & 0.9493 \\
   MAL community score & 0.9595 & 0.9630 \\
@@ -45,8 +51,19 @@
   Similar reviewers & 0.1240 & 39.1\% & 59.2\% \\
 }
 \newcommand{\EncoderRows}{
-  Synopsis TF-IDF/SVD ridge & 0.9291 & 0.9272 \\
-  Synopsis MiniLM ridge & 0.9331 & 0.9284 \\
+  Full-text TF-IDF/SVD ridge & 0.9342 & 0.9334 \\
+  Full-text LDA ridge & 0.9288 & 0.9256 \\
+  Full-text MiniLM ridge & 0.9338 & 0.9295 \\
+}
+\newcommand{\EncoderDifferenceRows}{
+  MiniLM minus TF-IDF/SVD & -0.00396 & [-0.00713, -0.00065] \\
+  LDA minus TF-IDF/SVD & -0.00782 & [-0.01089, -0.00475] \\
+  MiniLM minus LDA & +0.00386 & [+0.00061, +0.00699] \\
+}
+\newcommand{\TasteErrorRows}{
+  Training mean (baseline) & 16.68 \\
+  LDA & 16.99 \\
+  MiniLM & 15.85 \\
 }
 \newcommand{\AblationRows}{
   Add text-based peer matches & 0.9443 & +0.00496 & [+0.00277, +0.00714] & 40.0\% $\to$ 59.2\% \\

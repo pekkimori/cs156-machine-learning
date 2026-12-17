@@ -32,6 +32,7 @@ CSV_SCHEMAS = {
 
 
 def download_dataset(path):
+    """Publish the cache file only after checking the archive's CSV names."""
     url = "https://www.kaggle.com/api/v1/datasets/download/marlesson/myanimelist-dataset-animes-profiles-reviews"
     request = Request(url, headers={"User-Agent": "mal-anime-recommender/1.0"})
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -60,6 +61,7 @@ def read_table(stream, filename, required):
 
 
 def read_kaggle(path):
+    """Read the same CSV schemas from a ZIP or an extracted directory."""
     path = path.expanduser()
     if path == DEFAULT_DATASET and not path.exists():
         download_dataset(path)
@@ -75,14 +77,17 @@ def read_kaggle(path):
 
 
 def normalized(text):
+    """Canonicalize Unicode, case, and whitespace before comparing labels."""
     return " ".join(unicodedata.normalize("NFKC", str(text)).casefold().split())
 
 
 def digest(text):
+    """Return a stable hash for reproducible per-viewer holdouts."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def literal(value, kind):
+    """Decode a Python literal stored in a CSV cell, or return an empty container."""
     try:
         parsed = ast.literal_eval(value)
     except (ValueError, SyntaxError):
@@ -91,6 +96,7 @@ def literal(value, kind):
 
 
 def score_on_scale(value):
+    """Keep valid rating values and treat zero and missing scores as unrated."""
     try:
         value = float(value)
     except (TypeError, ValueError):
@@ -99,15 +105,18 @@ def score_on_scale(value):
 
 
 def numeric_ids(values):
+    # Nullable integers preserve missing IDs while keeping valid join keys exact.
     numbers = pd.to_numeric(values, errors="coerce")
     return numbers.where(numbers.gt(0) & numbers.mod(1).eq(0)).astype("Int64")
 
 
 def viewer_key(username):
+    """Use the same canonical account key for reviews, profiles, and the demo."""
     return normalized(username)
 
 
 def review_score_vector(raw_scores, fallback_overall):
+    # Only Overall has a scalar fallback in the snapshot. Missing aspects stay missing.
     scores = {normalized(key): value for key, value in literal(raw_scores, dict).items()}
     result = [score_on_scale(scores.get(name.casefold())) for name in REVIEW_DIMENSIONS]
     if result[0] is None:
@@ -122,6 +131,7 @@ SEQUEL_SUFFIX = re.compile(
 
 
 def franchise_ids(catalog):
+    """Assign each title the smallest MAL ID in its inferred franchise."""
     # The snapshot has no relations graph. Group exact titles and explicit sequel suffixes.
     bases = catalog["title"].map(lambda title: SEQUEL_SUFFIX.sub("", normalized(title)))
     groups = catalog.assign(base=bases).groupby("base")["mal_id"].transform("min")
@@ -129,6 +139,7 @@ def franchise_ids(catalog):
 
 
 def profile_favorites(profiles):
+    """Combine favorites across rows that resolve to the same reviewer key."""
     favorites_by_viewer = {}
     for profile, raw in profiles[["profile", "favorites_anime"]].itertuples(index=False, name=None):
         key = viewer_key(profile)
@@ -141,6 +152,7 @@ def profile_favorites(profiles):
 
 
 def list_values(row):
+    """Unify watch status across API, XML, and CSV records."""
     mal_id = int(row["malId"])
     score = score_on_scale(row.get("score"))
     if score is not None and not score.is_integer():
@@ -152,11 +164,13 @@ def list_values(row):
         progressed = float(row.get("progress") or 0) > 0
     except (TypeError, ValueError):
         progressed = False
+    # A score or positive progress also excludes a title from unstarted recommendations.
     started = status in {"watching", "completed", "on hold", "dropped"} or progressed or score is not None
     return mal_id, score, started
 
 
 def fetch_personal_list(username):
+    """Read every public list page, rejecting an inconsistent or incomplete result."""
     path = f"{JIKAN_EDGE}/v1/users/{quote(username, safe='')}/animelist"
     rows, seen = [], set()
     page, total = 1, None
@@ -173,6 +187,7 @@ def fetch_personal_list(username):
         except URLError as error:
             raise RuntimeError(f"Jikan Edge could not fetch the personal anime list: {error.reason}") from error
 
+        # The list can change between requests. Check the page, total, and ID uniqueness.
         entries = payload["data"]
         pagination = payload["meta"]["pagination"]
         if pagination["page"] != page or pagination["count"] != len(entries):
@@ -196,6 +211,7 @@ def fetch_personal_list(username):
 
 
 def watchlist_history(rows, catalog_ids):
+    # Track pre-join ratings for coverage, and retain catalog IDs for fitting and filtering.
     ratings, started, all_rated = {}, set(), set()
     for row in rows:
         mal_id, score, watched = list_values(row)
@@ -209,6 +225,7 @@ def watchlist_history(rows, catalog_ids):
 
 
 def import_watchlist(path, catalog_ids):
+    """Map MAL exports and simple CSV files into the same fields as the API."""
     if path.name.lower().endswith((".xml", ".xml.gz")):
         if path.name.lower().endswith(".gz"):
             import gzip
@@ -234,6 +251,8 @@ def import_watchlist(path, catalog_ids):
 
 @dataclass
 class Dataset:
+    """Catalog and cleaned reviews plus disjoint public and personal histories."""
+
     catalog: pd.DataFrame
     reviews: pd.DataFrame
     favorites: dict
@@ -248,6 +267,8 @@ class Dataset:
 
 def prepare_dataset(animes, profiles, raw_reviews, username, imported=None, *, personal_entries=None):
     """Join reviewed titles and reserve the demo account from the public histories."""
+    # Resolve duplicate catalog IDs in popularity order and keep a stable row order
+    # for the feature matrices and candidate indices built later.
     catalog = animes.rename(columns={"uid": "mal_id", "score": "community_score",
                                      "popularity": "popularity_rank"}).copy()
     catalog["mal_id"] = numeric_ids(catalog["mal_id"])
@@ -281,6 +302,7 @@ def prepare_dataset(animes, profiles, raw_reviews, username, imported=None, *, p
 
     personal_key = viewer_key(username)
     favorites = profile_favorites(profiles)
+    # Count rated reviews before joining so coverage includes titles missing from the catalog.
     rated_reviews = reviews.loc[reviews["Overall"].notna()]
     available_counts = rated_reviews.groupby("author").size()
     matched = reviews["mal_id"].isin(catalog_ids)
@@ -294,6 +316,7 @@ def prepare_dataset(animes, profiles, raw_reviews, username, imported=None, *, p
     started.update(favorites.get(personal_key, ()))
     personal_total = int(available_counts.get(personal_key, 0))
     personal_source = "Kaggle reviews" if personal else "No personal ratings"
+    # A watchlist replaces the fitted ratings and adds to the existing exclusion set.
     if imported is not None:
         personal, imported_started, personal_total = import_watchlist(Path(imported).expanduser(), catalog_ids)
         started.update(imported_started)
@@ -337,6 +360,7 @@ def prepare_dataset(animes, profiles, raw_reviews, username, imported=None, *, p
 
 def load_dataset(path, username, *, imported=None, fetch_list=True):
     """Choose the demo list source, then load the three public CSVs."""
+    # A local import takes precedence and bypasses the live endpoint.
     personal_entries = fetch_personal_list(username) if fetch_list and imported is None else None
     return prepare_dataset(
         *read_kaggle(path), username, imported, personal_entries=personal_entries,

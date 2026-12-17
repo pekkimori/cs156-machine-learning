@@ -18,6 +18,7 @@ def percentile(raw, visible):
     r = np.asarray(raw, dtype=float)
     B_u = np.searchsorted(visible, r, side="left")  # Visible ratings below r.
     E_u = np.searchsorted(visible, r, side="right") - B_u  # Ratings equal to r.
+    # The prior pulls short histories toward a uniform 1–10 reference scale.
     alpha = PRIOR_STRENGTH  # Five ratings' worth of prior weight.
     return (B_u + 0.5 * E_u + alpha * (r - 0.5) / 10) / (len(visible) + alpha)
 
@@ -55,11 +56,13 @@ def fit_preference_weights(matrix, targets, penalty):
 
 
 def normalize_profile(vector):
+    """Return a unit vector, or zero when the history gives no direction."""
     norm = np.linalg.norm(vector)
     return vector / norm if norm > 1e-8 else np.zeros_like(vector)
 
 
 def taste_profile(ratings, text, titles):
+    """Represent above- and below-usual preferences in the title text space."""
     content_space = titles.text
     column_for = titles.column_for
     usable = [(column_for[mal_id], score) for mal_id, score in ratings.items()
@@ -68,6 +71,7 @@ def taste_profile(ratings, text, titles):
     if len(usable) >= 2:
         columns, raw = zip(*usable)
         coordinates = content_space.coordinates[list(columns)]
+        # Above-usual ratings pull the profile toward a title. Below-usual ratings push away.
         learned = normalize_profile(centered_preferences(raw).astype(np.float32) @ coordinates)
     stated = content_space.query(text)
     if stated.any():
@@ -78,6 +82,7 @@ def taste_profile(ratings, text, titles):
 
 
 def reviewer_profiles(pool, titles):
+    """Precompute sparse preference-weighted text profiles for training reviewers."""
     content_space = titles.text
     column_for = titles.column_for
     rows, columns, values = [], [], []
@@ -95,6 +100,8 @@ def reviewer_profiles(pool, titles):
         columns.extend(cols)
         values.extend(centered)
         reliability[row] = len(cols) / (len(cols) + 5)
+    # One matrix multiply pools all reviewer profiles. Keep the original peer row
+    # IDs so retained text matches can index ratings in Neighbors.
     weights = sparse.csr_matrix((values, (rows, columns)),
                                 shape=(len(pool), len(titles.title_ids)), dtype=np.float32)
     vectors = weights @ content_space.coordinates
@@ -117,6 +124,8 @@ class Neighbors:
             values.extend(centered_preferences(list(ratings.values())))
         shape = (len(pool), len(titles.title_ids))
         self.values = sparse.csr_matrix((values, (row_ids, columns)), shape=shape)
+        # An observed rating can have zero centered preference. Store presence separately
+        # for Pearson overlap counts and the denominator of each peer prediction.
         self.present = sparse.csr_matrix(
             (np.ones(len(row_ids)), (row_ids, columns)), shape=shape
         )
@@ -154,10 +163,12 @@ class Neighbors:
         return shared_viewers[positive], n[positive], np.minimum(corr[positive], 1)
 
     def profile_matches(self, profile):
+        """Find up to 100 positive cosine matches, discounted for short peer histories."""
         if not profile.any() or not self.profile_rows.size:
             return np.empty(0, dtype=int), np.empty(0)
         similarities = (self.profiles @ profile).clip(0, 1) * self.profile_reliability
         count = min(100, len(similarities))
+        # Use the cutoff in place of a full sort and resolve cutoff ties by row order.
         cutoff = np.partition(similarities, -count)[-count]
         stronger = np.flatnonzero(similarities > cutoff)
         tied = np.flatnonzero(similarities == cutoff)[:count - len(stronger)]
@@ -166,6 +177,7 @@ class Neighbors:
         return self.profile_rows[best], similarities[best]
 
     def predict(self, overlap, matches, config, candidates):
+        """Combine overlap and text matches into a shrunken preference per candidate."""
         viewers, n_uv, rho_uv = overlap  # Shared-title counts and positive Pearson correlations.
         min_overlap, s, gamma = config  # Overlap floor, overlap shrinkage, and prediction prior.
         eligible = n_uv >= min_overlap
@@ -181,6 +193,7 @@ class Neighbors:
         evidence = self.presence_by_title[candidates][:, selected] @ h_uv
         # Stored ratings are a_vt, centered on each peer's full training history.
         weighted_preference = self.ratings_by_title[candidates][:, selected] @ h_uv
+        # gamma pulls weakly supported predictions toward the neutral preference of zero.
         P_ut = weighted_preference / (gamma + evidence)
         return P_ut, evidence > 0
 
@@ -201,6 +214,7 @@ def fit_title_preferences(matrix, available, column_for, visible, candidates, co
     if len(usable) < min_history:
         return predictions, availability, None
     cols, values = zip(*usable)
+    # A flat usable history cannot identify which title features the viewer prefers.
     if len(set(values)) < 2:
         return predictions, availability, None
     # Fit rows in U_u. Compute a_ut against all visible ratings in H_u.
@@ -245,6 +259,7 @@ class Ranker:
 
 
 def tuning_scales(terms_by_viewer):
+    """Estimate the scale of each raw signal from supported validation pairs."""
     scales = []
     for entries in zip(*terms_by_viewer):
         values = np.concatenate([values[available] for values, available in entries])
@@ -254,6 +269,7 @@ def tuning_scales(terms_by_viewer):
 
 
 def scaled_terms(terms, scales):
+    # Unsupported values and degenerate scales contribute zero to the blend.
     return np.column_stack([
         np.where(available, values / scale, 0) if scale else np.zeros_like(values)
         for (values, available), scale in zip(terms, scales)
@@ -261,18 +277,21 @@ def scaled_terms(terms, scales):
 
 
 def validate_weights(weights, names):
+    """Validate named inputs and normalize their relative magnitudes into shares."""
     if unknown := weights.keys() - set(names):
         raise ValueError(f"Unknown weight names: {', '.join(sorted(unknown))}")
     values = np.asarray([weights.get(name, 0) for name in names], dtype=float)
     if not np.isfinite(values).all() or (values < 0).any():
         raise ValueError("Weights must be finite and nonnegative.")
     if values.any():
+        # Divide by the largest value first so large finite weights can sum safely.
         values /= values.max()
         values /= values.sum()
     return values
 
 
 def bounded_signals(terms, scales):
+    """Saturate standardized signals to keep each contribution within its share."""
     return np.tanh(scaled_terms(terms, scales))
 
 
@@ -286,6 +305,7 @@ def weighted_signals(terms, scales, weights):
         w_tilde_uk /= w_tilde_uk.sum()
     phi_utk = bounded_signals(terms, scales)  # Bounded title-by-signal values.
     contributions = phi_utk * w_tilde_uk
+    # A title is supported when at least one positively weighted signal covers it.
     supported = np.column_stack([available for _, available in terms]) @ (w_tilde_uk > 0)
     return contributions, supported, w_tilde_uk
 
@@ -294,6 +314,7 @@ def learn_signal_weights(terms_by_viewer, cases, scales):
     """Fit softmax shares to validation pairs, giving each viewer equal total weight."""
     differences, example_weights = [], []
     for terms, case in zip(terms_by_viewer, cases):
+        # Use strictly ordered relevance pairs. A viewer with many pairs still gets one vote.
         preferred, other = np.nonzero(case.relevance[:, None] > case.relevance[None, :])
         phi_utk = bounded_signals(terms, scales)
         differences.append(phi_utk[preferred] - phi_utk[other])
@@ -304,6 +325,7 @@ def learn_signal_weights(terms_by_viewer, cases, scales):
     eta = 0.02  # Penalty on the squared softmax parameters.
 
     def loss_and_gradient(theta):
+        # Softmax keeps blend shares nonnegative and summing to one during optimization.
         w_k = softmax(theta)
         delta_uij = matrix @ w_k  # One validation margin per ordered pair (i, j) for u.
         loss = weights @ np.logaddexp(0, -delta_uij) + eta * (theta @ theta) / 2

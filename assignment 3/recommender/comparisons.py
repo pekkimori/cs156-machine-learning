@@ -1,34 +1,29 @@
 """Compare the personalized ranker with simpler features and peer matching."""
 
 import ast
-import hashlib
-import json
 from functools import partial
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
 from sklearn.decomposition import TruncatedSVD
 from sklearn.preprocessing import MultiLabelBinarizer, normalize
 
-from .data import DEFAULT_DATASET
 from .evaluation import (
     REVIEW_GRID, best_config, evaluate_viewers, paired_intervals, scoring_cases, tie_averaged_ndcg,
     tune,
 )
-from .features import SEED, TextSpace, build_title_features, standardize, synopsis_prose, text_features
+from .features import SEED, build_title_features, standardize
 from .ranking import Ranker, fit_title_preferences
 
 METADATA = "Catalog metadata ridge"
 PERSONALIZED = "Personalized ranker"
-LEXICAL = "Synopsis TF-IDF/SVD ridge"
-MINILM = "Synopsis MiniLM ridge"
-MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-MINILM_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+LEXICAL = "Full-text TF-IDF/SVD ridge"
+MINILM = "Full-text MiniLM ridge"
+LDA = "Full-text LDA ridge"
 
 
 def genre_tags(value):
+    """Parse the snapshot's genre list and normalize its labels for encoding."""
     try:
         values = ast.literal_eval(value)
     except (SyntaxError, ValueError):
@@ -39,45 +34,24 @@ def genre_tags(value):
 
 
 def metadata_features(catalog):
+    """Build catalog-aligned features for the metadata-only ridge baseline."""
     empty = pd.Series("", index=catalog.index)
     genres = catalog.get("genre", empty).map(genre_tags)
     indicators = MultiLabelBinarizer().fit_transform(genres)
+    # Take the first year of an airing range and use log episode counts to reduce
+    # the influence of unusually long series.
     year = pd.to_numeric(catalog.get("aired", empty).str.split(" to ", n=1).str[0].str.extract(
         r"\b((?:19|20)\d{2})\b", expand=False,
     ), errors="coerce")
     episodes = pd.to_numeric(catalog.get("episodes", empty), errors="coerce")
     numeric = pd.DataFrame({"year": year, "log episodes": np.log1p(episodes.where(episodes > 0))})
+    # Capture genuine metadata availability before median imputation fills gaps.
     available = numeric.notna().any(axis=1).to_numpy() | genres.map(bool).to_numpy()
     return np.column_stack((indicators, standardize(numeric.fillna(numeric.median())))), available
 
 
-def embed_synopses(passages):
-    """Cache the frozen encoder's output for the exact input passages."""
-    key = json.dumps([MINILM_MODEL, MINILM_REVISION, passages], ensure_ascii=False).encode()
-    cache = DEFAULT_DATASET.parent / f"synopsis-minilm-{hashlib.sha256(key).hexdigest()[:20]}.npy"
-    if cache.is_file():
-        return np.load(cache, allow_pickle=False)
-
-    import torch
-    from sentence_transformers import SentenceTransformer
-
-    torch.set_num_threads(min(torch.get_num_threads(), 4))
-    model = SentenceTransformer(MINILM_MODEL, revision=MINILM_REVISION)
-    model.eval()
-    embeddings = model.encode(passages, batch_size=64, normalize_embeddings=True, show_progress_bar=False)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=cache.parent, delete=False) as stream:
-        pending = Path(stream.name)
-        try:
-            np.save(stream, embeddings, allow_pickle=False)
-            stream.flush()
-            pending.replace(cache)
-        finally:
-            pending.unlink(missing_ok=True)
-    return embeddings
-
-
 def compare_ridge_features(matrix, available, column_for, validation, test):
+    """Tune the ridge fit on validation and score both splits with that setting."""
     def predictors(cases):
         return [
             partial(fit_title_preferences, matrix, available, column_for, case.visible, case.candidates)
@@ -100,32 +74,48 @@ def compare_ridge_features(matrix, available, column_for, validation, test):
     )
 
 
-def compare_encoders(catalog, column_for, validation, test):
-    passages = [" ".join(synopsis_prose(text).split()[:64]) for text in catalog["synopsis"]]
-    lexical = TextSpace(passages)
-    rows = np.flatnonzero(lexical.available)
-    dimensions = lexical.coordinates.shape[1]
-    if not dimensions:
+def compare_encoders(lexical, embeddings, topic_mixtures, column_for, validation, test):
+    """Compare the full-text encoders on shared titles and equal feature widths."""
+    matched = lexical.available & np.any(embeddings, axis=1)
+    if topic_mixtures is not None:
+        matched &= np.any(topic_mixtures, axis=1)
+    rows = np.flatnonzero(matched)
+    widths = [lexical.coordinates.shape[1], embeddings.shape[1], len(rows) - 1]
+    if topic_mixtures is not None:
+        widths.append(topic_mixtures.shape[1])
+    dimensions = min(widths)
+    if dimensions <= 0:
         return None
-    embeddings = embed_synopses([passages[row] for row in rows])
-    projected = normalize(TruncatedSVD(n_components=dimensions, random_state=SEED)
-                          .fit_transform(embeddings))
-    contextual = np.zeros_like(lexical.coordinates)
-    contextual[rows] = projected - projected.mean(axis=0)
+    # Keep the leading lexical directions and project MiniLM to the same width.
+    representations = {LEXICAL: lexical.coordinates[rows, :dimensions]}
+    if topic_mixtures is not None:
+        topics = topic_mixtures[rows]
+        if topics.shape[1] > dimensions:
+            topics = TruncatedSVD(n_components=dimensions, random_state=SEED).fit_transform(topics)
+        representations[LDA] = topics
+    representations[MINILM] = TruncatedSVD(n_components=dimensions, random_state=SEED).fit_transform(embeddings[rows])
 
     metrics, scores = {}, {}
-    for name, matrix in [(LEXICAL, text_features(lexical)), (MINILM, contextual)]:
+    for name, coordinates in representations.items():
+        unit = normalize(coordinates)
+        matrix = np.zeros((len(matched), dimensions), dtype=np.float32)
+        matrix[rows] = unit - unit.mean(axis=0)
         validation_scores, scores[name] = compare_ridge_features(
-            matrix, lexical.available, column_for, validation, test,
+            matrix, matched, column_for, validation, test,
         )
         metrics[name] = {"Validation NDCG@10": validation_scores.mean(),
                          "Public test NDCG@10": scores[name].mean()}
-    difference = scores[MINILM] - scores[LEXICAL]
-    return {"metrics": metrics, "matched_titles": len(rows), "dimensions": dimensions,
-            "paired_difference": paired_intervals(difference.to_frame("Encoder"))["Encoder"]}
+    # Subtract scores within each viewer before bootstrapping the encoder gap.
+    differences = {"MiniLM minus TF-IDF/SVD": scores[MINILM] - scores[LEXICAL]}
+    if LDA in scores:
+        differences.update({"LDA minus TF-IDF/SVD": scores[LDA] - scores[LEXICAL],
+                            "MiniLM minus LDA": scores[MINILM] - scores[LDA]})
+    return {"metrics": metrics, "matched_titles": len(rows), "dimensions": dimensions, "full_text": True,
+            "paired_differences": paired_intervals(pd.DataFrame(differences))}
 
 
-def evaluate_comparisons(ranker, settings, catalog, experiment, community, full_test, full_coverage):
+def evaluate_comparisons(ranker, settings, catalog, experiment, community, full_test, full_coverage,
+                         embeddings, topic_mixtures):
     """Score alternatives on the same visible histories and hidden titles as the full model."""
     column_for = ranker.titles.column_for
     validation = list(scoring_cases(experiment.validation, ranker.titles))
@@ -134,6 +124,8 @@ def evaluate_comparisons(ranker, settings, catalog, experiment, community, full_
         *metadata_features(catalog), column_for, validation, test,
     )
 
+    # Refit the synopsis-only representation and retune it on validation. The peer
+    # ablation below keeps the full fit fixed and switches off text-based matching.
     synopsis_titles = build_title_features(catalog, experiment.training_reviews, review_text=False)
     synopsis_ranker = Ranker(synopsis_titles, experiment.training_histories)
     synopsis_settings = tune(synopsis_ranker, experiment.validation)
@@ -156,5 +148,5 @@ def evaluate_comparisons(ranker, settings, catalog, experiment, community, full_
             "coverage_after": full_coverage[signal],
             **paired_intervals(difference.to_frame(label))[label],
         }
-    encoders = compare_encoders(catalog, column_for, validation, test)
+    encoders = compare_encoders(ranker.titles.text, embeddings, topic_mixtures, column_for, validation, test)
     return metadata_validation.mean(), metadata_test, ablations, encoders

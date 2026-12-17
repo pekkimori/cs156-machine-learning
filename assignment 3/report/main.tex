@@ -21,11 +21,13 @@
 \setlength{\parskip}{0.5em}
 \setlength{\emergencystretch}{2em}
 \input{result-values.tex}
+\providecommand{\HasTasteAnalysis}{0}
+\providecommand{\HasLDAEncoder}{0}
 
 \begin{document}
 {\LARGE\bfseries Personalized Anime Recommendations from Reviews\par}
 
-Two people can agree that an anime is good and still care about different things. One might value its soundtrack, while the other might prefer similar settings or characters in a different title. I rank anime for an individual viewer using three signals: review scores, synopsis and review text, and ratings from similar reviewers.
+Two people can agree that an anime is good and still care about different things. One might value its soundtrack, while the other might prefer similar settings or characters in a different title. My personalized ranker uses reviewer scores, synopsis and review prose, and ratings from similar reviewers. The catalog metadata ridge baseline is the only model that uses catalog genre tags, airing year, and episode count as predictors. The published MAL score supplies a reference ranking and a reference scale for the watchlist analysis.
 
 \section{Data and test setup}
 \label{sec:data}
@@ -38,14 +40,14 @@ For each validation and test viewer, I used a viewer-specific seed to shuffle gr
 
 \section{Comparing ratings on each viewer's scale}
 
-A score of 8 can mean different things to different reviewers. Figure~\ref{fig:rating-scale} shows how the same rating can signal opposite preferences.
+A score of 8 can mean different things to different reviewers. In the public test, the \emph{visible history} contains the ratings I give the ranker. It ranks the held-out titles before I use their ratings to grade the order. For grading, I convert those ratings to percentiles using the visible history as the reference. Figure~\ref{fig:rating-scale} plots the conversion for each possible score from 1 to 10. Only the ratings in the legend are inputs to each curve.
 
 \begin{center}
 \begin{minipage}{\linewidth}
 \centering
 \captionsetup{type=figure}
 \includegraphics[width=\linewidth]{figures/viewer-rating-scale.pdf}\par
-\caption{\textbf{What an 8 means depends on the viewer.} With these two example histories, an 8 sits 34 percentile points above the first viewer's average and 26 points below the second's. Zero marks each viewer's average percentile across their visible ratings.}
+\caption{\textbf{What an 8 means depends on the viewer.} Each curve shows how the same ten possible scores map onto a scale built from the ratings in its legend. The marked 8 sits 34 percentile points above the first viewer's average and 26 points below the second's. Zero marks the mean percentile of each viewer's visible history.}
 \label{fig:rating-scale}
 \end{minipage}
 \end{center}
@@ -56,8 +58,8 @@ A score of 8 can mean different things to different reviewers. Figure~\ref{fig:r
 
 \begin{symbols}
 \given{$u,t,j$} & $\given{u}$ identifies the viewer. $\given{t}$ is the title being scored, and $\given{j}$ iterates over that viewer's reference titles. Both title indices refer to MAL IDs. \\
-\given{$H_u, |H_u|$} & Reference set of visible rated titles for $\given{u}$ and its size in titles. Held-out ratings stay outside this set. \\
-\given{$r, r_{uj}$} & $\given{r}$ is the 1--10 rating being converted, visible or held out. $\given{r_{uj}}$ is the known 1--10 rating of reference title $\given{j}$. \\
+\given{$H_u, |H_u|$} & Titles whose ratings the model can use for viewer $\given{u}$, and the size of that set. These ratings define the reference scale. \\
+\given{$r, r_{uj}$} & $\given{r}$ is any score passed to the conversion. $\given{r_{uj}}$ is an observed rating in the reference history for title $\given{j}$. \\
 \given{$B_u(r), E_u(r)$} & Counts in $\given{H_u}$ with $\given{r_{uj}}<\given{r}$ and $\given{r_{uj}}=\given{r}$, respectively. Each equal rating counts as half a title in the percentile. \\
 $\control{\alpha}=5$ & Fixed prior weight, equivalent to five ratings in the denominator. The prior percentile $(\given{r}-0.5)/10$ maps ratings 1 and 10 to 0.05 and 0.95. \\
 \end{symbols}
@@ -178,9 +180,36 @@ The target viewer is $\given{u}$. The index $\given{v}$ identifies a reviewer in
 \learned{$o_{uv}$}, \control{$s$} & Shared-title weight $\learned{o_{uv}}=\learned{\rho_{uv}}\given{n_{uv}}/(\given{n_{uv}}+\control{s})$ when $\learned{\rho_{uv}}>0$ and $\given{n_{uv}}\geq\MinOverlap$. Otherwise it is zero. Validation selected shrinkage $\control{s}=\OverlapShrink$. \\
 \end{symbols}
 
-Cosine similarity measures how closely two vectors point in the same direction. For unit vectors it is their dot product. A cosine of $1$ means the profiles point the same way, $0$ means they are perpendicular, and $-1$ means they point in opposite directions. Above-usual ratings pull a taste profile toward a title's text vector. Below-usual ratings pull it away. I keep positive matches. With five text-backed ratings, a peer's match weight is half their cosine similarity.
+For viewer $\given{x}\in\{\given{u},\given{v}\}$, $\learned{a_{xt}^{(T_x)}}$ denotes the centered preference from Equation~\ref{eq:preference} with $\given{T_x}$ as the reference set.
+\begin{equation}
+\begin{aligned}
+\learned{\boldsymbol{g}_x} & =
+\frac{\sum_{\given{t}\in\given{T_x}}\learned{a_{xt}^{(T_x)}}\learned{\boldsymbol{z}_t}}
+     {\left\|\sum_{\given{t}\in\given{T_x}}\learned{a_{xt}^{(T_x)}}\learned{\boldsymbol{z}_t}\right\|_2}, \\
+\learned{c_{uv}} & =
+\operatorname{clip}_{[0,1]}\!\left(\learned{\boldsymbol{g}_u}^{\mathsf T}\learned{\boldsymbol{g}_v}\right)
+\frac{\given{n_v}}{\given{n_v}+5}.
+\end{aligned}
+\end{equation}
 
-Pearson correlation measures whether the two reviewers' preferences rise and fall together on their shared titles. I subtract each reviewer's mean over those titles and divide the dot product of the resulting vectors by the product of their lengths. Pearson can be $1$ when both viewers agree on the pattern of preferences even if one uses a wider range of scores. The overlap multiplier lowers the weight of correlations based on a few titles. With $\control{s}=\OverlapShrink$, perfect agreement on two shared titles gets weight $2/7$, while perfect agreement on ten gets $10/15$.
+Cosine similarity measures how closely two vectors point in the same direction. For unit vectors it is their dot product. A cosine of $1$ means the profiles point the same way, $0$ means they are perpendicular, and $-1$ means they point in opposite directions. Above-usual ratings pull a taste profile toward a title's text vector. Below-usual ratings pull it away. With five text-backed ratings, a peer's positive cosine similarity gets half weight.
+
+For shared ratings, let $\learned{\boldsymbol{b}_{x\mid uv}}$ collect viewer $\given{x}$'s centered preferences on $\given{J_{uv}}$ after subtracting their mean over those shared titles. I compute Pearson correlation and the shared-rating weight as
+\begin{equation}
+\begin{aligned}
+\learned{\rho_{uv}} & =
+\frac{\learned{\boldsymbol{b}_{u\mid uv}}^{\mathsf T}\learned{\boldsymbol{b}_{v\mid uv}}}
+     {\|\learned{\boldsymbol{b}_{u\mid uv}}\|_2\,\|\learned{\boldsymbol{b}_{v\mid uv}}\|_2}, \\
+\learned{o_{uv}} & =
+\begin{cases}
+\learned{\rho_{uv}}\dfrac{\given{n_{uv}}}{\given{n_{uv}}+\control{s}},
+  & \text{if } \learned{\rho_{uv}}>0 \text{ and } \given{n_{uv}}\geq\MinOverlap, \\
+0, & \text{otherwise}.
+\end{cases}
+\end{aligned}
+\end{equation}
+
+I set $\learned{\rho_{uv}}=0$ if the viewers share fewer than two ratings or either centered vector has squared length at most $10^{-14}$. Pearson can be $1$ when both viewers agree on the pattern of preferences even if one uses a wider range of scores. The overlap multiplier lowers the weight of correlations based on a few titles. With $\control{s}=\OverlapShrink$, perfect agreement on two shared titles gets weight $2/7$, while perfect agreement on ten gets $10/15$.
 
 \subsection{Predicting a score from matching reviewers}
 
@@ -210,6 +239,7 @@ The denominator pulls the weighted average toward zero when the total match weig
 
 \begin{equation}
 \learned{S_{ut}}=\sum_{\given{k}=1}^{3}\learned{\widetilde w_{uk}}\learned{\phi_{utk}}.
+\label{eq:ranking-score}
 \end{equation}
 
 $\learned{S_{ut}}$ is the unitless sort score. Higher scores rank earlier. Dividing by each signal's validation spread puts a typical change on a comparable scale. The hyperbolic tangent $\tanh$ is nearly linear near zero and approaches $-1$ and $1$ for very negative and positive inputs. This keeps any one signal's contribution within its applied share, even for an unusually large raw score. \ifnum\HasPeerScale=1
@@ -251,9 +281,31 @@ A pair with equal predicted scores contributes $\ln 2\approx0.693$ before averag
 \end{minipage}
 \end{center}
 
-\section{Test results and watchlist recommendations}
+\subsection{Fitted signal settings}
 
-I evaluated \TestTitles{} held-out ratings from \TestViewers{} reviewers using normalized discounted cumulative gain at 10 (NDCG@10). This metric gives more credit for placing higher-rated titles near the top of the list~\cite{jarvelin}.
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Signal & Validation $\control{\sigma_k}$ & Fitted $\learned{w_k}$ & Public test coverage \\
+\midrule
+\SignalRows
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Optional watchlist settings}
+
+By default, the demo uses the review-score and text coefficients fitted to the viewer's ratings and the blend weights fitted on public validation. The optional inputs let me set preferences directly. A theme goes through the same TF-IDF vocabulary and SVD directions as the title text. When it produces a usable vector, I score titles by their cosine similarity to that theme, standardized across titles with text. I also add the theme vector to the viewer's peer-matching profile, weighting the history profile by $\given{n}/(\given{n}+5)$ for $\given{n}$ text-backed ratings before normalizing the sum.
+
+If I enter aspect priorities, I compute the review-score signal as a weighted average of the available raw review means. I standardize those averages across the catalog, then discount each title's score by the fraction of requested weight it covers. If Story and Sound have requested weights of 3 and 1 and only Story is available, the average uses Story and the standardized score is multiplied by $3/4$. If I enter custom blend weights, I normalize them to sum to one and apply the same list-wide availability rule.
+
+\section{Evaluation and watchlist recommendation}
+
+\subsection{Benchmark comparisons}
+\subsubsection{Personalized ranking and baselines}
+
+I evaluated \TestTitles{} held-out ratings from \TestViewers{} reviewers. Normalized discounted cumulative gain at 10 (NDCG@10) gives more credit for placing higher-rated titles near the top of the list~\cite{jarvelin}.
 
 \begin{symbols}
 \given{$M_u,j,t_j$} & $\given{M_u}$ counts the held-out titles for $\given{u}$. $\given{j}$ is a one-based rank position in the predicted order, and $\given{t_j}$ is the title at that position. \\
@@ -272,11 +324,9 @@ I evaluated \TestTitles{} held-out ratings from \TestViewers{} reviewers using n
 For ties, each tied position receives the group's average relevance~\cite{mcsherry}. With tied gains of $0.8$ and $0.4$ at ranks 1 and 2, DCG is $0.6(1+0.631)\approx0.979$. Ideal DCG is $0.8+0.4(0.631)\approx1.052$, giving NDCG of about $0.930$. The reported mean gives each viewer equal weight.
 \par\end{samepage}
 
-\subsection{Baseline rankings}
-
-The MAL community score baseline ranks titles by their published catalog score, with missing scores tied at the bottom. The all-tied baseline gives every title the same score. Because NDCG averages the gains across tied positions, that baseline gives the expected NDCG of a uniformly random order.
-
-The catalog metadata baseline fits a ridge model for each viewer with genre indicators, the first airing year, and $\ln(1+\text{episode count})$. Each genre gets a binary column. A comedy and romance title gets a 1 in both columns. The log compresses differences between very long series. For each numeric column I fill missing values with its catalog median, then standardize the column to express values in standard deviation units. The fit uses the same visible ratings and relative preference targets as the personalized ranker. I select its penalty and minimum history on validation. Titles without metadata share the bottom rank. If a viewer has too few usable ratings or those ratings are all equal, the baseline ties all their candidates.
+\ifnum\HasPairedIntervals=1
+For a paired bootstrap interval, I first subtract the two methods' NDCG scores within each test viewer. I draw a new sample of the same size from those viewer-level differences, with replacement, and average it. A viewer may occur more than once in a sample. I repeat this \TestBootstrapResamples{} times and use the 2.5th and 97.5th percentiles of the resulting means as the endpoints of the 95\% interval.
+\fi
 
 \begin{center}
 \small
@@ -287,22 +337,11 @@ Ranking & Validation NDCG@10 & Public test NDCG@10 \\
 \MetricRows
 \bottomrule
 \end{tabularx}
-
-\medskip
-\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
-\toprule
-Signal & Validation $\control{\sigma_k}$ & Fitted $\learned{w_k}$ & Public test coverage \\
-\midrule
-\SignalRows
-\bottomrule
-\end{tabularx}
 \end{center}
 
-MAL's published score had the highest mean NDCG@10 and may include ratings from test reviewers. Exactly two titles were held out for \TestTwoTitles{} of test viewers, so the benchmark mainly measures how well each method orders short lists of titles that viewers had already rated. Figure~\ref{fig:test-viewers} shows how the personalized ranker compares with all three baselines and how often it scored higher, tied, or scored lower than MAL's published score.
+MAL's published score gave the highest mean public-test NDCG@10. The personalized ranker came next, ahead of the metadata ridge and all-tied baselines. Exactly two titles were held out for \TestTwoTitles{} of test viewers, so the test mainly measures ordering on short lists of already-rated titles. MAL's published scores may include ratings from those viewers.
 
-\ifnum\HasPairedIntervals=1
-For a paired bootstrap interval, I first subtract the two methods' NDCG scores within each test viewer. I draw a new sample of the same size from those viewer-level differences, with replacement, and average it. A viewer may occur more than once in a sample. I repeat this \TestBootstrapResamples{} times and use the 2.5th and 97.5th percentiles of the resulting means as the endpoints of the 95\% interval.
-\fi
+The MAL baseline orders titles by published score, with missing scores tied at the bottom. The all-tied baseline gives every title the same score and represents the expected NDCG of a uniformly random order. The catalog metadata ridge is the only model that uses genre indicators, airing year, and episode count. I encode each genre as a binary feature and use the first airing year and $\ln(1+\text{episode count})$. I fill missing numeric metadata with catalog medians and standardize those columns. The fit uses the same visible ratings and relative preference targets as the personalized ranker. I select its penalty and minimum history on validation. Titles without metadata share the bottom rank. If a viewer has too few supported ratings or those ratings are all equal, the baseline ties their candidates.
 
 \begin{center}
 \begin{minipage}{\linewidth}
@@ -314,11 +353,9 @@ For a paired bootstrap interval, I first subtract the two methods' NDCG scores w
 \end{minipage}
 \end{center}
 
-\subsection{What text adds to the personalized ranker}
+\subsubsection{What review text and text-based peer matching add}
 
-An ablation measures what changes when a model component or data source is removed. To measure the effect of text-based peer matches, I compare the full ranker with a variant that matches peers through shared ratings alone. I hold the review-score fit, direct text fit, peer settings, signal scales, and blend weights fixed. The usual weight redistribution still applies when a candidate list has no evidence from an enabled signal.
-
-To measure the effect of review prose, I compare the full ranker with a variant whose text features and taste profiles use only synopses. Both versions use the same validation procedure to select settings and fit their blend weights. The comparison captures the effect of review prose through both the direct text fit and peer matching.
+I measure each addition by comparing it with a version of the ranker that omits it. For text-based peer matching, I hold the fitted review and direct text scores, peer settings, and blend fixed. The comparison version matches reviewers through shared ratings alone. For review prose, the comparison version uses only synopses to build title features and taste profiles. I tune both versions of that comparison on validation.
 
 \begin{center}
 \small
@@ -331,46 +368,113 @@ Addition & Variant NDCG@10 & Mean change & 95\% interval & Signal coverage \\
 \end{tabularx}
 \end{center}
 
-The variant column gives the public test score before each addition. The mean change is the full ranker's score minus the variant's score, paired by viewer and bootstrapped as in Figure~\ref{fig:test-viewers}. Coverage shows the share of held-out viewer--title pairs with peer evidence in the first row and text evidence in the second row, before and after the addition.
-
-Both additions improved mean NDCG@10 on this split, with paired intervals above zero. Text-based matching increased peer coverage from 40.0\% to 59.2\%. The review-prose variant changed text coverage by less than one percentage point, so its ranking gain came with almost the same share of supported titles.
+The variant column gives the score before each addition. The mean change pairs the full and variant scores within each test viewer. Coverage shows the share of held-out viewer--title pairs with peer evidence in the first row and text evidence in the second. Text-based matching increased peer coverage from 40.0\% to 59.2\%, and review prose improved the ranking with less than a percentage point of change in text coverage.
 
 \ifnum\HasEncoderComparison=1
-\subsection{Controlled synopsis encoder comparison}
+\subsubsection{Comparing the text encoders}
 
-I compare two ways of turning the first 64 words of a cleaned synopsis into features. The TF-IDF/SVD encoder weights individual words and projects the title vectors as in Section~\ref{sec:svd}, using only the synopsis documents. The MiniLM encoder (\texttt{all-MiniLM-L6-v2}) is a pretrained neural network for measuring text similarity~\cite{minilm}. I keep its downloaded weights fixed throughout the experiment.
+\ifnum\FullTextEncoderComparison=1
+The text encoders use each title's full cleaned synopsis and pooled training-review prose. The TF-IDF/SVD encoder weights individual words and projects their title vectors as in Section~\ref{sec:svd}. MiniLM uses the frozen \texttt{all-MiniLM-L6-v2} model~\cite{minilm}. I embed consecutive windows across each source, pool the window vectors in proportion to their token counts, normalize each source vector, and normalize their sum.
+\ifnum\HasLDAEncoder=1
+Latent Dirichlet allocation (LDA) represents each document as a mixture of topics, each with a distribution over words~\cite{blei}. I balance the total weight of synopsis and review counts when fitting the model. I infer topic shares from each source's original counts and average the available sources for each title.
+\fi
+\else
+The saved public benchmark uses the first 64 words of each cleaned synopsis. It compares TF-IDF/SVD as in Section~\ref{sec:svd} with the frozen \texttt{all-MiniLM-L6-v2} model~\cite{minilm}.
+\fi
 
-MiniLM breaks text into tokens, which can be words or pieces of words. Its six transformer layers use self-attention to combine information from different token positions. For example, the representation of \textit{pilot} can depend on whether the synopsis mentions a spacecraft or a television series. The encoder averages the contextual token vectors to produce one 384-number embedding for the passage and normalizes it to unit length. It was trained to put related passages close together in this space, so passages can be close even when their wording differs.
-
-I evaluate both encoders on the \MatchedSynopses{} titles with usable TF-IDF/SVD vectors. I reduce the 384 MiniLM coordinates to \EncoderDimensions{} with a separate truncated SVD. For each encoder I normalize the projected rows and center their components across the matched titles. The comparison trains a ridge model on each encoder's features alone, using the same feature count, validation grid, and held-out titles.
+The comparison uses \MatchedSynopses{} titles covered by every encoder and \EncoderDimensions{} features per encoder. I retain the leading TF-IDF/SVD directions and project the 384 MiniLM coordinates with a separate SVD. The LDA features in the full-text benchmark are topic shares. I normalize the representation rows before centering their features and use the same ridge validation grid, visible ratings, and held-out titles for every encoder.
 
 \begin{center}
 \small
 \begin{tabularx}{\linewidth}{@{}Xrr@{}}
 \toprule
-Synopsis encoder & Validation NDCG@10 & Public test NDCG@10 \\
+Text encoder & Validation NDCG@10 & Public test NDCG@10 \\
 \midrule
 \EncoderRows
 \bottomrule
 \end{tabularx}
+
+\medskip
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
+\toprule
+Paired public-test comparison & Mean NDCG@10 difference & 95\% interval \\
+\midrule
+\EncoderDifferenceRows
+\bottomrule
+\end{tabularx}
 \end{center}
 
-The mean public test change for MiniLM relative to TF-IDF/SVD was \EncoderGap{} NDCG@10 (paired 95\% interval [\EncoderLow{}, \EncoderHigh{}]). \ifnum\EncoderIntervalIncludesZero=1 The interval includes zero.\fi
+The intervals in the second table come from resampling the paired score differences within test viewers.
 \fi
 
-\subsection{Watchlist recommendations}
+\subsection{Interpretability}
 
-For the demo, \DemoRatings{} ratings from my \DemoSource{} matched the catalog. I score unstarted catalog titles with evidence for at least one enabled signal. Titles I had started, rated, reviewed, or marked as favorites are excluded. I sort by $\learned{S_{ut}}$ and use ascending MAL ID to break ties. The model ranked \textit{\DemoTop{}} first among my eligible titles.
+\ifnum\HasTasteAnalysis=1
+\subsubsection{Themes associated with my preference relative to MAL}
 
-The notebook accepts three optional inputs. A theme goes through the same TF-IDF vocabulary and SVD directions as the title text. When it produces a usable vector, I replace the learned text score with cosine similarity to that theme, standardized across titles with text. I also add the theme vector to the viewer's peer-matching profile, weighting the history profile by $\given{n}/(\given{n}+5)$ for $\given{n}$ text-backed ratings before normalizing the sum.
+Both text encoders covered \TasteMatchedTitles{} of the \TasteRatedTitles{} titles with a score from both me and the MAL snapshot. I map my ratings and the MAL scores to separate percentile scales using Equation~\ref{eq:preference}. The preference gap is my percentile minus MAL's percentile for the same title. A positive gap means that a title ranks higher on my scale than on the MAL scale.
 
-Stated aspect priorities replace the learned review-score signal with a weighted average of the available raw review means. I standardize those averages across the catalog, then discount each title's score by the fraction of requested weight it covers. If Story and Sound have requested weights of 3 and 1 and only Story is available, the average uses Story and the standardized score is multiplied by $3/4$. Custom blend weights replace the learned signal shares. I normalize them to sum to one and apply the same list-wide availability rule.
+I fit a line for each LDA topic share as a function of this gap. Figure~\ref{fig:watchlist-topics} shows how much its fitted share changes as the preference gap increases by ten percentile points. The strongest positive association was the topic with words such as \textit{\TastePositiveWords{}} ($\TastePositiveShift{}$ points). The strongest negative association was the topic with \textit{\TasteNegativeWords{}} ($\TasteNegativeShift{}$ points).
+
+\begin{center}
+\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=\linewidth]{figures/watchlist-lda-topics.pdf}\par
+\caption{\textbf{LDA topics most associated with the continuous preference gap.} Bars show the change in fitted topic share per ten-point increase in my rating percentile relative to MAL. Labels are representative words learned from the prose.}
+\label{fig:watchlist-topics}
+\end{minipage}
+\end{center}
+
+\ifnum\HasTasteErrors=1
+I also fit ridge models to predict the continuous gap from the LDA mixture or the full MiniLM vector. Both models use unit-length vectors, the same fixed ridge penalty of 1, and the same held-out folds. In each fold I estimate both percentile scales from the training titles, then use them to measure the held-out gaps. The training-mean baseline predicts the average training gap for every held-out title in that fold. I use it only as a reference for the gap models, which make separate predictions from each title's text features.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}Xr@{}}
+\toprule
+Watchlist gap model & Held-out mean absolute error (percentile points) \\
+\midrule
+\TasteErrorRows
+\bottomrule
+\end{tabularx}
+\end{center}
+
+LDA had 0.31 percentile points more error than the training-mean baseline. I read Figure~\ref{fig:watchlist-topics} as a description of the titles I rated. Topic shares show which themes tended to appear more often as my ratings rose relative to MAL. The held-out test gives me little reason to use those shares to predict the gap for a new title. MiniLM lowered error by 0.83 points relative to the same baseline.
+\fi
+
+\subsubsection{Comparing \textit{Kekkai Sensen} and \textit{Prison School}}
+
+I gave \textit{Kekkai Sensen} 10 out of 10 and \textit{Prison School} 5 out of 10. Their MAL snapshot scores were 7.71 and 7.83, with preference gaps of $+53.7$ and $-26.6$ percentile points on the paired watchlist scales. I chose \textit{Prison School} because it had the most negative gap among titles I scored below MAL within 0.15 points of \textit{Kekkai Sensen}'s MAL score that had a usable synopsis and at least ten training reviews.
+
+I used the same LDA model for both titles and inferred topic shares separately for each synopsis and the pooled prose from 71 training reviews for \textit{Kekkai Sensen} and 79 for \textit{Prison School}. Each cell shows the topic share and words from that source with the highest estimated counts assigned to the topic.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Text & LDA topic & \textit{Kekkai Sensen} & \textit{Prison School} \\
+\midrule
+Synopsis & 2 (school, family, life) & 31.2\%, life, sister, living, parents & 51.6\%, school, boys, girls, student \\
+Synopsis & 10 (war, battle, city) & 28.8\%, earth, city, order, organization & 12.4\%, underground, crew, freedom, test \\
+\addlinespace
+Reviews & 14 (time, way, people) & 92.2\%, time, way, people, world & 95.0\%, prison, ecchi, school, comedy \\
+Reviews & 2 (school, family, life) & $<0.1$\% & 4.4\%, school, boys, prison, student \\
+Reviews & 10 (war, battle, city) & 2.8\%, city, york, world, organization & 0.3\%, prison, underground, colony, victorious \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The clearest differences were in the synopses. Topic 2 picked up family words in \textit{Kekkai Sensen} and school words in \textit{Prison School}. Topic 10 had a larger share in \textit{Kekkai Sensen}, where it picked up words about the city and its organization. Topic 14 accounted for more than 92\% of each review mixture and grouped very different words under the same label. The smaller review topics still picked up city language in \textit{Kekkai Sensen} and school language in \textit{Prison School}.
+\fi
+
+\subsubsection{How public review scores shape my recommendations}
 
 \noindent
 \begin{minipage}[t]{0.41\linewidth}
 \raggedright
 \vspace{0pt}
-Each recommendation shows its three weighted contributions. Its short explanation follows the largest positive contribution, or uses a general ranking explanation when all three are zero or negative. The notebook also shows the three text components with the largest fitted coefficients by absolute value, with example words from each end of the component.
+Story and Character have the strongest positive coefficients among the review-score features fitted to my ratings. Enjoyment has a negative coefficient with the other review scores and text features held fixed. The demo also shows the three text components with the largest absolute coefficients and representative words from each end of those components.
 \end{minipage}\hfill
 \begin{minipage}[t]{0.56\linewidth}
 \vspace{0pt}
@@ -379,8 +483,29 @@ Each recommendation shows its three weighted contributions. Its short explanatio
 \caption{\textbf{Review-score effects for the demo viewer.} Each bar shows how predicted relative preference changes when one review feature increases by one standard deviation and the other inputs are held fixed.}
 \end{minipage}
 
+\subsection{Why I would watch Berserk next}
+
+MAL's published score ranked already-rated titles best on the public test. Within my personalized ranker, adding review prose and matching peers through text each improved NDCG@10, and TF-IDF/SVD led the text-encoder comparison. On my watchlist, the LDA topic with words such as \textit{magic}, \textit{demon}, and \textit{kingdom} took up a larger share as my preference gap over MAL grew. For unstarted titles, I use the fitted TF-IDF/SVD text score, review-score fit, and ratings from similar reviewers.
+
+My \DemoSource{} supplied \DemoRatings{} ratings that matched the catalog. The Berserk run used the coefficients fitted to those ratings and the three blend weights fitted on public validation. I scored unstarted titles with evidence for at least one signal and used ascending MAL ID to break ties. The table shows the weighted terms of Equation~\ref{eq:ranking-score} for my top two recommendations in that run.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrrr@{}}
+\toprule
+Title & Review-score fit & Text fit & Similar reviewers & Total (approx.) \\
+\midrule
+\textit{Kenpuu Denki Berserk} & 0.3558 & 0.2502 & 0.3806 & 0.9866 \\
+\textit{Rurouni Kenshin: Meiji Kenkaku Romantan - Tsuioku-hen} & 0.3579 & 0.2442 & 0.3833 & 0.9854 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Similar reviewers supplied Berserk's largest contribution. Kenshin led on that signal and on review-score fit by a combined 0.0048. Berserk's 0.0060 lead on text fit covered that gap and put it first by about 0.0012. I'd start with \textit{Kenpuu Denki Berserk}.
+
+\clearpage
 \pdfbookmark[1]{References}{references}
-\begin{thebibliography}{10}
+\begin{thebibliography}{99}
 \setlength{\itemsep}{2pt}
 \setlength{\parsep}{0pt}
 
@@ -388,45 +513,64 @@ Each recommendation shows its three weighted contributions. Its short explanatio
 Marlesson. \href{https://www.kaggle.com/datasets/marlesson/myanimelist-dataset-animes-profiles-reviews}{\textit{Anime Dataset with Reviews -- MyAnimeList}}. Kaggle, 2020.
 
 \bibitem{salton}
-G. Salton and C. Buckley. \href{https://www.sciencedirect.com/science/article/pii/0306457388900210}{Term-weighting approaches in automatic text retrieval}. \textit{Information Processing \& Management}, 24(5), 513--523, 1988.
+G. Salton and C. Buckley. \href{https://doi.org/10.1016/0306-4573(88)90021-0}{Term-weighting approaches in automatic text retrieval}. \textit{Information Processing \& Management}, 24(5), 513--523, 1988.
 
 \bibitem{hoerl}
-A. E. Hoerl and R. W. Kennard. \href{https://homepages.math.uic.edu/~lreyzin/papers/ridge.pdf}{Ridge regression: Biased estimation for nonorthogonal problems}. \textit{Technometrics}, 12(1), 55--67, 1970.
+A. E. Hoerl and R. W. Kennard. \href{https://doi.org/10.1080/00401706.1970.10488634}{Ridge regression: Biased estimation for nonorthogonal problems}. \textit{Technometrics}, 12(1), 55--67, 1970.
 
 \bibitem{herlocker}
 J. Herlocker, J. A. Konstan, and J. Riedl. \href{https://link.springer.com/article/10.1023/A:1020443909834}{An empirical analysis of design choices in neighborhood-based collaborative filtering algorithms}. \textit{Information Retrieval}, 5, 287--310, 2002.
 
 \bibitem{burges}
-C. Burges et al. \href{https://icml.cc/Conferences/2005/proceedings/papers/012_LearningToRank_BurgesEtAl.pdf}{Learning to rank using gradient descent}. \textit{Proceedings of the 22nd International Conference on Machine Learning}, 89--96, 2005.
+C. Burges, T. Shaked, E. Renshaw, A. Lazier, M. Deeds, N. Hamilton, and G. Hullender. \href{https://www.microsoft.com/en-us/research/publication/learning-to-rank-using-gradient-descent/}{Learning to rank using gradient descent}. \textit{Proceedings of the 22nd International Conference on Machine Learning}, 89--96, 2005.
 
 \bibitem{jarvelin}
-K. J\"arvelin and J. Kek\"al\"ainen. \href{https://researchportal.tuni.fi/en/publications/cumulated-gain-based-evaluation-of-ir-techniques/}{Cumulated gain-based evaluation of IR techniques}. \textit{ACM Transactions on Information Systems}, 20(4), 422--446, 2002.
+K. J\"arvelin and J. Kek\"al\"ainen. \href{https://doi.org/10.1145/582415.582418}{Cumulated gain-based evaluation of IR techniques}. \textit{ACM Transactions on Information Systems}, 20(4), 422--446, 2002.
 
 \bibitem{mcsherry}
-F. McSherry and M. Najork. \href{https://www.microsoft.com/en-us/research/publication/computing-information-retrieval-performance-measures-efficiently-in-the-presence-of-tied-scores/}{Computing information retrieval performance measures efficiently in the presence of tied scores}. \textit{European Conference on Information Retrieval}, 414--421, 2008.
+F. McSherry and M. Najork. \href{https://www.microsoft.com/en-us/research/publication/computing-information-retrieval-performance-measures-efficiently-in-the-presence-of-tied-scores/}{Computing information retrieval performance measures efficiently in the presence of tied scores}. \textit{Advances in Information Retrieval}, LNCS 4956, 414--421, 2008.
 
 \bibitem{sklearnsvd}
-scikit-learn. \href{https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.TruncatedSVD.html}{TruncatedSVD documentation}.
+N. Halko, P.-G. Martinsson, and J. A. Tropp. \href{https://doi.org/10.1137/090771806}{Finding structure with randomness: Probabilistic algorithms for constructing approximate matrix decompositions}. \textit{SIAM Review}, 53(2), 217--288, 2011. See also the \href{https://scikit-learn.org/1.9/modules/generated/sklearn.decomposition.TruncatedSVD.html}{scikit-learn TruncatedSVD documentation}.
 
 \bibitem{scipylbfgs}
 SciPy. \href{https://docs.scipy.org/doc/scipy/reference/optimize.minimize-lbfgsb.html}{L-BFGS-B documentation}.
 
 \bibitem{minilm}
-Sentence Transformers. \href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}{\texttt{all-MiniLM-L6-v2} model card}.
+W. Wang, F. Wei, L. Dong, H. Bao, N. Yang, and M. Zhou. \href{https://proceedings.neurips.cc/paper_files/paper/2020/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html}{MiniLM: Deep self-attention distillation for task-agnostic compression of pre-trained transformers}. \textit{Advances in Neural Information Processing Systems}, 33, 2020. The experiment uses Sentence Transformers' \href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41}{\texttt{all-MiniLM-L6-v2} checkpoint at revision \texttt{1110a24}}.
+
+\ifnum\HasLDAEncoder=1
+\bibitem{blei}
+D. M. Blei, A. Y. Ng, and M. I. Jordan. \href{https://jmlr.org/papers/v3/blei03a.html}{Latent Dirichlet Allocation}. \textit{Journal of Machine Learning Research}, 3, 993--1022, 2003.
+\fi
 
 \end{thebibliography}
 
+\clearpage
 \pdfbookmark[1]{Appendix}{project-resources}
 \section*{Appendix}
 
-\href{https://github.com/pekkimori/cs156-machine-learning}{Project repository on GitHub}
+\subsection*{Run the experiment and rebuild the report}
 
-Open \texttt{anime-recommender.ipynb} and follow the setup in \texttt{README.md}. The notebook uses the \href{https://www.kaggle.com/datasets/marlesson/myanimelist-dataset-animes-profiles-reviews}{Kaggle data snapshot}, collected with the \href{https://github.com/marlesson/scrapy_myanimelist}{MyAnimeList crawler}. For the demo, enter a public MAL username or import a watchlist file. The \href{https://jikan.lucashdo.com/docs}{Jikan Edge documentation} describes the API used to fetch public lists.
+From \texttt{assignment 3} in the \href{https://github.com/pekkimori/cs156-machine-learning}{project repository}, use Python 3.13 and follow the environment setup in \texttt{README.md}.
 
-The scikit-learn documentation has explanations and examples for
-\href{https://scikit-learn.org/stable/modules/feature_extraction.html#tfidf-term-weighting}{TF-IDF},
-\href{https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.TruncatedSVD.html}{truncated SVD},
-\href{https://scikit-learn.org/stable/modules/linear_model.html#ridge-regression-and-classification}{ridge regression}, and
-\href{https://scikit-learn.org/stable/modules/generated/sklearn.metrics.ndcg_score.html}{NDCG}.
+\begin{verbatim}
+python -m pip install -r requirements.txt
+python run_experiment.py
+python make_figures.py
+cd report
+tectonic main.tex
+\end{verbatim}
+
+The experiment downloads the Kaggle archive~\cite{dataset} on the first run. Supply \texttt{--dataset} to use a local copy. The watchlist defaults to my public MAL account through \href{https://jikan.lucashdo.com/docs}{Jikan Edge}. Supply \texttt{--username} to select a different account or \texttt{--watchlist} to load an XML or CSV export. The public split has a fixed seed and excludes the selected account. A live watchlist can change over time.
+
+The full run writes aggregate results to \texttt{report/results.json}. To rebuild the report from the saved results, start at \texttt{python make\_figures.py}. To run only the watchlist analysis, use \texttt{python run\_experiment.py --taste-only}.
+
+\subsection*{Code and method references}
+
+\texttt{recommender/evaluation.py} defines the splits and benchmark. \texttt{ranking.py} computes the preference percentiles, peer matches, and score blend. \texttt{encoders.py} holds the MiniLM checkpoint revision, and \texttt{interpretability.py} computes the LDA topics and watchlist gaps.
+
+The scikit-learn manual documents \href{https://scikit-learn.org/1.9/modules/feature_extraction.html#tfidf-term-weighting}{TF-IDF}, \href{https://scikit-learn.org/1.9/modules/generated/sklearn.decomposition.LatentDirichletAllocation.html}{LDA}, and \href{https://scikit-learn.org/1.9/modules/generated/sklearn.metrics.ndcg_score.html}{NDCG}. The data collection code is in the \href{https://github.com/marlesson/scrapy_myanimelist}{MyAnimeList crawler repository}.
+
 
 \end{document}

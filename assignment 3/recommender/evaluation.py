@@ -21,12 +21,14 @@ from .ranking import (
 )
 
 HOLDOUT_FRACTION = 0.25
+# Ridge grid: penalty and history floor. Peer grid: overlap floor, shrinkage, and prior.
 REVIEW_GRID = tuple(product((0.1, 1.0, 10.0), (2, 5, 12)))
 PEER_GRID = tuple(product((2, 3, 6), (5.0, 20.0), (0.5, 2.0)))
 BOOTSTRAP_RESAMPLES = 2000
 
 
 def split_viewers(public):
+    """Reserve seeded validation and test groups of eligible reviewers."""
     # Reviewers with short histories can still supply neighbor evidence.
     eligible = sorted(key for key, ratings in public.items() if len(ratings) >= 3)
     if len(eligible) < 5:
@@ -41,20 +43,24 @@ def split_viewers(public):
 
 @dataclass
 class Case:
+    """A viewer's visible profile ratings and separate held-out labels."""
+
     visible: dict
     held: dict
 
 
 def holdout(ratings, franchises, key):
-    # Leave at least one title group visible for each viewer.
+    """Hold out whole franchises and require distinct relevance levels for ranking."""
     by_group = defaultdict(list)
     for mal_id in sorted(ratings):
         by_group[franchises[mal_id]].append(mal_id)
     if len(by_group) < 2:
         return None, "fewer than two franchises"
+    # A stable per-viewer seed keeps the split reproducible regardless of input order.
     seed = int(digest(f"{SEED}:{key}")[:16], 16)
     groups = np.random.default_rng(seed).permutation(sorted(by_group)).tolist()
     boundary = max(2, math.ceil(len(ratings) * HOLDOUT_FRACTION))
+    # Add entire franchise groups until reaching the target. The last group stays visible.
     held_ids = set()
     for group in groups[:-1]:
         held_ids.update(by_group[group])
@@ -68,6 +74,7 @@ def holdout(ratings, franchises, key):
 
 
 def make_cases(ratings_by_viewer, franchises):
+    """Build rankable histories and tally exclusions by reason."""
     cases, excluded = [], Counter()
     for key, ratings in ratings_by_viewer.items():
         case, error = holdout(ratings, franchises, key)
@@ -79,6 +86,7 @@ def make_cases(ratings_by_viewer, franchises):
 
 
 def dcg_weights(n, k=10):
+    """Give positions below the cutoff zero discounted gain."""
     discount = np.zeros(n)
     discount[:k] = 1 / np.log2(2 + np.arange(min(n, k)))
     return discount
@@ -101,6 +109,8 @@ def tie_averaged_ndcg(scores, relevance):
 
 @dataclass
 class Experiment:
+    """Training inputs, disjoint evaluation cases, and counts for the report."""
+
     training_reviews: pd.DataFrame
     training_histories: list
     validation: list
@@ -109,10 +119,12 @@ class Experiment:
 
 
 def split_experiment(dataset):
+    """Keep reserved accounts out of both the shared features and the peer pool."""
     train, validation, test = split_viewers(dataset.public)
     assert set(train).isdisjoint(validation) and set(train).isdisjoint(test)
     assert set(validation).isdisjoint(test) and dataset.personal_key not in dataset.public
     reserved = set(validation) | set(test) | {dataset.personal_key}
+    # Remove all reserved authors' reviews, including prose and aspect scores.
     reviews = dataset.reviews.loc[~dataset.reviews["author"].isin(reserved)]
     franchises = dataset.catalog.set_index("mal_id")["franchise"].to_dict()
 
@@ -138,21 +150,27 @@ def split_experiment(dataset):
 
 @dataclass
 class ScoringCase:
+    """Visible inputs and catalog row numbers with aligned relevance for evaluation."""
+
     visible: dict
     candidates: np.ndarray
     relevance: np.ndarray
 
 
 def scoring_cases(cases, titles):
+    """Align held-out relevance to catalog rows for all comparisons."""
     for case in cases:
         ids = sorted(case.held)
         candidates = np.asarray([titles.column_for[mal_id] for mal_id in ids], dtype=int)
+        # Calibrate gains against the visible rating scale so scores reflect viewer habits.
         relevance = percentile([case.held[mal_id] for mal_id in ids], case.visible.values())
         yield ScoringCase(case.visible, candidates, relevance)
 
 
 @dataclass(frozen=True)
 class Settings:
+    """Parameters and blend statistics selected once on validation."""
+
     review: tuple
     peers: tuple
     scales: tuple
@@ -185,6 +203,7 @@ def tune(ranker, validation):
     review_predictors = [partial(review_scores, case) for case in cases]
     peer_predictors = []
     for case in cases:
+        # Reuse overlap and text matches across grid points. Only weighting changes.
         profile = taste_profile(case.visible, "", ranker.titles)
         peer_predictors.append(partial(
             peer_scores, neighbors.overlap(case.visible),
@@ -223,6 +242,7 @@ def evaluate_viewers(ranker, settings, cases, community_scores, *, taste_matches
         }
         metrics.append({name: tie_averaged_ndcg(prediction, case.relevance)
                         for name, prediction in scores.items()})
+        # Coverage counts viewer–title pairs. The caller averages NDCG by viewer.
         supported_by_signal += [available.sum() for _, available in terms]
         supported_titles += supported.sum()
         total += len(case.candidates)
@@ -250,6 +270,7 @@ def summarize_test_viewers(metrics, cases):
 def paired_intervals(differences):
     """Resample matched viewers and report percentile intervals for mean score gaps."""
     n = len(differences)
+    # Sample viewer rows with replacement and reuse those draws across comparisons.
     draws = np.random.default_rng(SEED).integers(n, size=(BOOTSTRAP_RESAMPLES, n))
     intervals = {}
     for label, column in differences.items():

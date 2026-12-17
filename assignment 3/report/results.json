@@ -39,21 +39,38 @@
   },
   "encoder_comparison": {
     "metrics": {
-      "Synopsis TF-IDF/SVD ridge": {
-        "Validation NDCG@10": 0.9291008817264994,
-        "Public test NDCG@10": 0.9272041688165651
+      "Full-text TF-IDF/SVD ridge": {
+        "Validation NDCG@10": 0.9341779309960814,
+        "Public test NDCG@10": 0.9334293140925263
       },
-      "Synopsis MiniLM ridge": {
-        "Validation NDCG@10": 0.933120929685133,
-        "Public test NDCG@10": 0.9284008641684965
+      "Full-text LDA ridge": {
+        "Validation NDCG@10": 0.928782646410166,
+        "Public test NDCG@10": 0.9256133043157289
+      },
+      "Full-text MiniLM ridge": {
+        "Validation NDCG@10": 0.9338316248259786,
+        "Public test NDCG@10": 0.9294732250866116
       }
     },
-    "matched_titles": 15347,
-    "dimensions": 32,
-    "paired_difference": {
-      "mean": 0.0011966953519314727,
-      "low": -0.001986071765466764,
-      "high": 0.004190598424425183
+    "matched_titles": 15453,
+    "dimensions": 16,
+    "full_text": true,
+    "paired_differences": {
+      "MiniLM minus TF-IDF/SVD": {
+        "mean": -0.003956089005914694,
+        "low": -0.0071273205249670745,
+        "high": -0.0006469992367054547
+      },
+      "LDA minus TF-IDF/SVD": {
+        "mean": -0.007816009776797476,
+        "low": -0.010887464036166626,
+        "high": -0.004752727533319229
+      },
+      "MiniLM minus LDA": {
+        "mean": 0.0038599207708827797,
+        "low": 0.0006108185613014208,
+        "high": 0.006993332138644483
+      }
     }
   },
   "signal_scales": {
@@ -171,5 +188,97 @@
       }
     },
     "bootstrap_resamples": 2000
+  },
+  "taste_analysis": {
+    "rated_titles": 213,
+    "matched_titles": 213,
+    "topic_count": 16,
+    "topics": [
+      {
+        "Topic": 3,
+        "Keywords": "world, king, magical, magic, demon, princess, kingdom",
+        "Topic share change per +10 gap pp": 0.226874576407
+      },
+      {
+        "Topic": 10,
+        "Keywords": "war, world, battle, known, team, city, organization",
+        "Topic share change per +10 gap pp": 0.184663401643
+      },
+      {
+        "Topic": 12,
+        "Keywords": "land, spirit, shop, spirits, angels, heaven, flower",
+        "Topic share change per +10 gap pp": 0.141690870999
+      },
+      {
+        "Topic": 9,
+        "Keywords": "san, sakura, fourth, akane, collection, hospital, miyuki",
+        "Topic share change per +10 gap pp": 0.105130586919
+      },
+      {
+        "Topic": 11,
+        "Keywords": "tokyo, ken, adaptation, christmas, saki, jun, korean",
+        "Topic share change per +10 gap pp": 0.040599407483
+      },
+      {
+        "Topic": 15,
+        "Keywords": "included, release, featuring, volume, second, festival, box",
+        "Topic share change per +10 gap pp": 0.012010913495
+      },
+      {
+        "Topic": 6,
+        "Keywords": "short, game, based, released, animated, shorts, collaboration",
+        "Topic share change per +10 gap pp": 0.002481701844
+      },
+      {
+        "Topic": 13,
+        "Keywords": "chan, shin, promotional, motion, park, videos, satoshi",
+        "Topic share change per +10 gap pp": -0.002572297368
+      },
+      {
+        "Topic": 8,
+        "Keywords": "video, music, song, band, project, album, baseball",
+        "Topic share change per +10 gap pp": -0.006460422027
+      },
+      {
+        "Topic": 5,
+        "Keywords": "program, nhk, uta, minna, classmates, featured, takashi",
+        "Topic share change per +10 gap pp": -0.013586038537
+      },
+      {
+        "Topic": 7,
+        "Keywords": "book, detective, creatures, arrives, card, aliens, solve",
+        "Topic share change per +10 gap pp": -0.020775143923
+      },
+      {
+        "Topic": 16,
+        "Keywords": "children, idol, educational, safety, traffic, kids, idols",
+        "Topic share change per +10 gap pp": -0.046708007835
+      },
+      {
+        "Topic": 4,
+        "Keywords": "earth, space, robot, race, planet, alien, moon",
+        "Topic share change per +10 gap pp": -0.053379016349
+      },
+      {
+        "Topic": 1,
+        "Keywords": "town, village, cat, forest, dog, animals, adventures",
+        "Topic share change per +10 gap pp": -0.137692519506
+      },
+      {
+        "Topic": 2,
+        "Keywords": "school, girl, day, student, high, family, life",
+        "Topic share change per +10 gap pp": -0.180110415192
+      },
+      {
+        "Topic": 14,
+        "Keywords": "time, way, people, main, make, love, end",
+        "Topic share change per +10 gap pp": -0.252167610242
+      }
+    ],
+    "held_out_mae_pp": {
+      "Training mean": 16.682205666277,
+      "LDA": 16.993406898139,
+      "MiniLM": 15.851839331995
+    }
   }
 }

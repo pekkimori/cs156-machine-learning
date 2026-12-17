@@ -11,6 +11,8 @@ from .ranking import RANKING_SIGNALS, validate_weights, weighted_signals
 
 @dataclass
 class Recommendation:
+    """Ranked titles, fitted preferences, and signal contributions for display."""
+
     titles: pd.DataFrame
     shares: pd.DataFrame
     profile: pd.DataFrame
@@ -30,13 +32,16 @@ def weighted_aspects(titles, weights):
 
 
 def stated_signal(values, available, columns, support=None):
+    """Calibrate a stated preference across the catalog, then select candidate rows."""
     centered = np.zeros(len(values))
     observed = values[available]
     scale = observed.std() if observed.size else 0.0
     if scale <= 1e-12:
+        # A constant preference score cannot distinguish candidates.
         return (centered[columns], np.zeros(len(columns), dtype=bool)), 0.0
     centered[available] = (observed - observed.mean()) / scale
     if support is not None:
+        # Attenuate standardized scores that cover only some requested aspects.
         centered *= support
     return (centered[columns], available[columns]), 1.0
 
@@ -46,6 +51,7 @@ def recommend(data, ranker, settings, top_k, *, preference_text="", aspect_weigh
     """Rank unstarted titles and return an audit table for the recommendation demo."""
     titles = ranker.titles
     content_space = titles.text
+    # Aspect weights change a score signal. Ranking weights set the blend shares.
     weights = validate_weights(aspect_weights or {}, REVIEW_DIMENSIONS)
     if rank_weights is None:
         rank_weights = dict(zip(RANKING_SIGNALS, settings.weights))
@@ -53,12 +59,15 @@ def recommend(data, ranker, settings, top_k, *, preference_text="", aspect_weigh
     if not ranking_weights.any():
         raise ValueError("Give at least one ranking signal a positive weight.")
 
+    # The demo searches all unstarted titles, using the same aligned rows as evaluation.
     candidates = np.flatnonzero(~np.isin(titles.title_ids, list(data.started)))
     terms, coefficients, matched_peers = ranker.terms(
         data.personal, candidates, settings.review, settings.peers, preference_text,
     )
     terms, scales = list(terms), list(settings.scales)
     weighted_scores, score_support = weighted_aspects(titles, weights)
+    # A usable stated signal replaces its learned counterpart. The peer signal
+    # already incorporates any usable theme through the viewer's taste profile.
     if weights.any():
         terms[0], scales[0] = stated_signal(weighted_scores, score_support > 0, candidates, score_support)
     query = content_space.query(preference_text)
@@ -70,12 +79,14 @@ def recommend(data, ranker, settings, top_k, *, preference_text="", aspect_weigh
     contributions, usable, effective = weighted_signals(terms, scales, ranking_weights)
     overall = contributions.sum(axis=1)
     eligible = np.flatnonzero(usable)
+    # Sort by descending blend score, then ascending MAL ID for reproducible ties.
     tie_ids = titles.title_ids[candidates[eligible]].astype(int)
     order = eligible[np.lexsort((tie_ids, -overall[eligible]))[:top_k]]
     records = []
     for rank, row in enumerate(order, 1):
         column = candidates[row]
         anime = data.catalog.iloc[column]
+        # Attribute the recommendation to the largest positive contribution.
         signal = int(np.argmax(contributions[row]))
         if contributions[row, signal] <= 0:
             reason = "Ranked on the available preference signals."
@@ -86,6 +97,7 @@ def recommend(data, ranker, settings, top_k, *, preference_text="", aspect_weigh
                 width = len(REVIEW_DIMENSIONS)
                 x = titles.matrix[column, :width]
                 supported = titles.score_counts.iloc[column].to_numpy() > 0
+                # Identify the observed review aspect with the largest positive dot-product term.
                 positive = np.where(supported, x * coefficients[:width], 0)
                 metric = int(np.argmax(positive))
                 reason = "Its review scores fit your rating history."
@@ -117,6 +129,7 @@ def recommend(data, ranker, settings, top_k, *, preference_text="", aspect_weigh
     profile = pd.DataFrame(index=pd.Index(REVIEW_DIMENSIONS, name="Review dimension"))
     components = pd.DataFrame()
     if coefficients is not None:
+        # Report effect per standard deviation for scores and the strongest text directions.
         profile["Learned effect per standard deviation"] = coefficients[:len(REVIEW_DIMENSIONS)]
         text_weights = coefficients[len(REVIEW_DIMENSIONS):]
         strongest = np.argsort(-np.abs(text_weights), kind="stable")[:3]
