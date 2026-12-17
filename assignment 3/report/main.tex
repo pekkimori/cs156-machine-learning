@@ -564,13 +564,6 @@ tectonic main.tex
 
 The experiment downloads the Kaggle archive~\cite{dataset} on the first run. Supply \texttt{--dataset} to use a local copy. The watchlist defaults to my public MAL account through \href{https://jikan.lucashdo.com/docs}{Jikan Edge}. Supply \texttt{--username} to select a different account or \texttt{--watchlist} to load an XML or CSV export. The public split has a fixed seed and excludes the selected account. A live watchlist can change over time.
 
-The full run writes aggregate results to \texttt{report/results.json}. To rebuild the report from the saved results, start at \texttt{python make\_figures.py}. To run only the watchlist analysis, use \texttt{python run\_experiment.py --taste-only}.
-
-\subsection*{Code and method references}
-
-\texttt{recommender/evaluation.py} defines the splits and benchmark. \texttt{ranking.py} computes the preference percentiles, peer matches, and score blend. \texttt{encoders.py} holds the MiniLM checkpoint revision, and \texttt{interpretability.py} computes the LDA topics and watchlist gaps.
-
-The scikit-learn manual documents \href{https://scikit-learn.org/1.9/modules/feature_extraction.html#tfidf-term-weighting}{TF-IDF}, \href{https://scikit-learn.org/1.9/modules/generated/sklearn.decomposition.LatentDirichletAllocation.html}{LDA}, and \href{https://scikit-learn.org/1.9/modules/generated/sklearn.metrics.ndcg_score.html}{NDCG}. The data collection code is in the \href{https://github.com/marlesson/scrapy_myanimelist}{MyAnimeList crawler repository}.
-
+The full run writes aggregate results to \texttt{report/results.json}. To run only the watchlist analysis, use \texttt{python run\_experiment.py --taste-only}.
 
 \end{document}
